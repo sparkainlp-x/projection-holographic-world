@@ -33,7 +33,19 @@ v0.3.0 adds (see prereg_v0.3.0.md):
              (source sigma stays 0.20); the world is heated, not the
              source.
 
-v0.4.0 adds (see prereg_v0.4.0.md):
+v0.5.0 adds (see prereg_v0.5.0.md):
+  d_level  - D-level gate: the drive is ON only while the source's
+             CURRENT D is above D_GATE (the pooled median D from a
+             source-only calibration, 0.9463587583991173). Clarity
+             itself, not steadiness. Arms A (scale 1.0) and B
+             (scale 2.0, budget-preserving).
+  budget   - budget-preserving gating: when the gate is ON, the drive
+             is scaled by 1/calibration duty (2.0 for both gates), so
+             the time-averaged drive equals A when the realized duty
+             equals the calibration duty. Arm C is the v0.4.0 variance
+             gate with scale 2.0. The gate decision is a pure helper
+             (gate_decision) so it is unit-testable.
+
   gate     - coherence-gated projection: the drive is ON only while the
              source is steady — the variance of D over the last GATE_K
              ticks is below GATE_VAR. The world receives the intention
@@ -85,6 +97,12 @@ ANTIPODE = N // 2  # 24: a site's antipode is j + 24 mod 48
 GATE_K = 50  # frozen steadiness window in ticks (prereg_v0.4.0.md)
 GATE_VAR = 4.8905517883035454e-05  # frozen median 50-tick D variance
 # (pooled median from a source-only calibration; prereg_v0.4.0.md)
+D_GATE = 0.9463587583991173  # frozen pooled median D (source-only
+# calibration; prereg_v0.5.0.md). Gate ON iff current D >= D_GATE.
+DUTY_D = 0.500  # calibration duty of the D-level gate (fraction of
+# pooled calibration ticks with D >= D_GATE, exactly 0.500000)
+SCALE_B = 2.0  # budget-preserving scale, Arm B: 1 / DUTY_D
+SCALE_C = 2.0  # budget-preserving scale, Arm C: 1 / 0.500 (v0.4.0 duty)
 
 _REF_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "frozen_reference.json")
@@ -208,10 +226,25 @@ def window_var(window):
     return sum((x - m) ** 2 for x in window) / n
 
 
+def gate_decision(gate_mode, d, d_window, gate_k, gate_var, d_gate):
+    """Whether the projection drive is ON at this tick. Pure function,
+    no RNG. gate_mode "variance": ON while the variance of D over the
+    last gate_k ticks is below gate_var (v0.4.0; a short window
+    defaults to ON). gate_mode "d_level": ON while the current D is
+    above d_gate (v0.5.0). Unknown mode raises ValueError."""
+    if gate_mode == "variance":
+        return (len(d_window) < gate_k
+                or window_var(d_window) < gate_var)
+    if gate_mode == "d_level":
+        return d >= d_gate
+    raise ValueError(f"unknown gate_mode {gate_mode!r}")
+
+
 def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
                    a_overwrite=None, gamma=0.0, cascade=False,
                    spooky=False, gated=False, gate_k=GATE_K,
-                   gate_var=None):
+                   gate_var=None, gate_mode="variance", d_gate=None,
+                   gate_scale=1.0):
     """One projection run. Returns P/W means and variances over the measure
     window, the source D mean/var over the calibrator measure window
     (ticks >= TRANSIENT), the P/W series, and (v0.2.0/v0.3.0) cascade
@@ -228,18 +261,29 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
     cascade = False and spooky = False this reproduces v0.1.0 exactly;
     with cascade = True and spooky = False it reproduces v0.2.0 exactly.
     gated: coherence gate on (see prereg_v0.4.0.md). The drive is ON
-    only while the variance of D over the last gate_k ticks is below
-    gate_var; otherwise the drive is zero for that tick. The gate
-    multiplies the final per-site drive (after empathy allocation and
-    cascade/spooky multipliers); eureka detection and boost bookkeeping
-    continue regardless of gate state. The gate consumes no RNG. With
-    gated = True and gate_var = infinity the gate is always ON and the
-    run reproduces the ungated trajectory exactly. gated = True
-    requires gate_var (a float); otherwise ValueError.
+    only while the gate decision is true (see gate_decision); otherwise
+    the drive is zero for that tick. gate_mode "variance" is the v0.4.0
+    gate (variance of D over the last gate_k ticks below gate_var);
+    gate_mode "d_level" is the v0.5.0 gate (current D above d_gate).
+    gate_scale multiplies the final per-site drive when the gate is ON
+    (1.0 default; 2.0 for the budget-preserving arms of v0.5.0, so the
+    time-averaged drive equals A when the realized duty equals the
+    calibration duty). The gate multiplies the final per-site drive
+    (after empathy allocation and cascade/spooky multipliers); eureka
+    detection and boost bookkeeping continue regardless of gate state.
+    The gate consumes no RNG. With gated = True and the gate forced ON
+    (gate_var = infinity, or d_gate = -infinity) and gate_scale = 1.0
+    the run reproduces the ungated trajectory exactly. gated = True
+    requires gate_var (a float) for mode "variance" and d_gate (a
+    float) for mode "d_level"; otherwise ValueError.
     """
     ref = load_reference()
-    if gated and gate_var is None:
-        raise ValueError("gated=True requires gate_var (a float)")
+    if gated and gate_mode == "variance" and gate_var is None:
+        raise ValueError("gated=True with gate_mode='variance' requires"
+                         " gate_var (a float)")
+    if gated and gate_mode == "d_level" and d_gate is None:
+        raise ValueError("gated=True with gate_mode='d_level' requires"
+                         " d_gate (a float)")
     rng = random.Random(seed * 1000 + 7)
     obs_rng = random.Random(seed * 1000 + 99)
     wrng = random.Random(seed * 1000 + 777)
@@ -257,6 +301,17 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
     d_window = deque(maxlen=gate_k)  # last gate_k D values (v0.4.0)
     gate_on_ticks = 0  # projection-window ticks with the drive ON
     gate_total_ticks = 0  # projection-window ticks (drive ON or OFF)
+    gate_scale_sum = 0.0  # sum of the applied gate factor over the
+    # projection window (v0.5.0 diagnostic: mean_gate_scale =
+    # gate_scale_sum / gate_total_ticks = duty * gate_scale when gated)
+    d_on_sum = 0.0  # D during projection ticks, split by gate state
+    d_on_n = 0      # (v0.5.0 diagnostic: does the gate select clearer
+    d_off_sum = 0.0  # moments? Compare with v0.4.0's +0.0136 for the
+    d_off_n = 0     # variance gate.)
+    var_on_sum = 0.0  # 50-tick D variance, split the same way
+    var_on_n = 0
+    var_off_sum = 0.0
+    var_off_n = 0
     events = []  # (tick, site) eureka events, time-ordered
     boost_until = [0] * N  # site j is boosted while t < boost_until[j]
     spooky_until = 0  # global field active while t < spooky_until
@@ -292,15 +347,33 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
                                           spooky)
                 betas = [b * m for b, m in zip(betas, mults)]
             if gated:
-                # coherence gate (v0.4.0): drive ON only while the
-                # source is steady. The window is full (gate_k values)
-                # long before the projection window starts; if it were
-                # ever short, the gate defaults to ON.
-                steady = (len(d_window) < gate_k
-                          or window_var(d_window) < gate_var)
+                # gate (v0.4.0 variance / v0.5.0 D-level): drive ON only
+                # while gate_decision is true; when ON the final
+                # per-site drive is scaled by gate_scale (budget-
+                # preserving arms use 2.0), when OFF it is zero. The
+                # window is full (gate_k values) long before the
+                # projection window starts; if it were ever short, the
+                # variance gate defaults to ON.
+                on = gate_decision(gate_mode, d, d_window, gate_k,
+                                   gate_var, d_gate)
                 gate_total_ticks += 1
-                if steady:
+                # ON/OFF diagnostics (v0.5.0): D and 50-tick variance
+                # at this tick, split by gate state.
+                if on:
+                    d_on_sum += d
+                    d_on_n += 1
+                    var_on_sum += window_var(d_window)
+                    var_on_n += 1
+                else:
+                    d_off_sum += d
+                    d_off_n += 1
+                    var_off_sum += window_var(d_window)
+                    var_off_n += 1
+                if on:
                     gate_on_ticks += 1
+                    gate_scale_sum += gate_scale
+                    if gate_scale != 1.0:
+                        betas = [b * gate_scale for b in betas]
                 else:
                     betas = [0.0] * N
         else:
@@ -383,6 +456,12 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
             "duty": (gate_on_ticks / gate_total_ticks) if gated else 1.0,
             "gate_on_ticks": gate_on_ticks,
             "gate_total_ticks": gate_total_ticks,
+            "mean_gate_scale": (gate_scale_sum / gate_total_ticks
+                                if gated else 1.0),
+            "d_on_mean": (d_on_sum / d_on_n) if d_on_n else None,
+            "d_off_mean": (d_off_sum / d_off_n) if d_off_n else None,
+            "var_on_mean": (var_on_sum / var_on_n) if var_on_n else None,
+            "var_off_mean": (var_off_sum / var_off_n) if var_off_n else None,
             "cascade_mean": cascade_mean, "cascade_n": len(seed_sizes),
             "cascade_sizes": seed_sizes, "n_eurekas": len(events),
             "chain_mean": chain_mean, "chain_n": len(seed_chains),

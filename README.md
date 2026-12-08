@@ -44,8 +44,35 @@ parameters, in Jean's words:
   point 1.10 (source sigma stays 0.20). Phase noise, not temperature.
 - **Gate** = coherence-gated projection: the drive is ON only while the
   source is steady — the variance of D over the last 50 ticks is below
-  4.8905517883035454e-05 (the pooled median short-window variance). A
-  variance threshold, not attention or awareness.
+  4.8905517883035454e-05 (the pooled median short-window variance).
+  In v0.5.0 the gate is also a D-LEVEL gate: the drive is ON only
+  while the source's current D is above 0.9463587583991173 (the pooled
+  median D). Budget-preserving gating scales the ON drive by 2.0 so
+  the time-averaged drive still equals A. A gate threshold is not
+  attention or awareness.
+
+## Headline result (v0.5.0, measured 2026-12-08, 1/6 claims PASS)
+
+- **Budget restoration is worth +0.06 — and it is not enough**
+  (M4 PASS, M1 FAIL): restoring the mean drive lifts P by +0.062 for
+  the D-level gate (B − A at 0.50: 0.522 − 0.460) and by +0.057 for
+  the variance gate (C − V at 0.50: 0.549 − 0.493). The halving WAS
+  part of the problem. But the budget-restored arms still lose to
+  ungated at 0.50 (C −0.034, B −0.062), and on P+W everywhere except
+  one cell. No tested gate — steadiness or D level, halved or
+  budget-preserved — beats broadcasting the time average.
+- **The D-level proxy selects genuinely clearer moments — and still
+  loses to steadiness** (M3 FAIL): mean D during ON ticks vs OFF
+  ticks at 0.50 is +0.0346 for Arms A/B (0.9588 vs 0.9242), 2.5x the
+  variance gate's +0.0136 — yet Arm A (0.460) loses to the variance
+  gate (0.493) at the same duty. The pooled-median threshold starves
+  low-D* seeds: seed 42 (D* 0.898) has duty 0.051 and its P at 0.50
+  collapses to 0.004 in Arm A, 0.021 in Arm B, against 0.516
+  ungated. The proxy was not the problem; the pooled threshold's
+  heterogeneity was.
+- **The cliff moves the wrong way for every gated arm** (M5 FAIL):
+  ungated 0.478, Arm C 0.446, Arm B 0.427, Arm A 0.400 (edge).
+  Gating shrinks the usable band in all its forms.
 
 ## Headline result (v0.4.0, measured 2026-12-08, 2/6 claims PASS)
 
@@ -143,19 +170,24 @@ Spooky extends the usable band into the heat without moving the cliff:
 the projection melts near sigma_w 0.5, well below the membrane's 1.10.
 The coherence gate (v0.4.0) did not rescue it either: gating on
 steadiness halves the drive for a +1.4% clearer source, and P falls
-everywhere. The sharp next experiment is a gate on D LEVEL — broadcast
-only when D itself is high (the source is actually clear, not merely
-steady) — and, as a second candidate, budget-preserving gating: the same
-mean drive, concentrated into the clear moments instead of halved.
+everywhere. The D-level gate and budget-preserving gating (v0.5.0)
+did not rescue it either: restoring the mean drive recovers +0.06,
+the D-level proxy selects clearer moments (+3.5% D) and still loses
+to steadiness at the same duty, because the pooled threshold starves
+low-D* seeds. The sharp next experiment is a PER-SEED D-level gate —
+each seed's own median D as its threshold, so every seed broadcasts
+on ~50% of ticks and no seed is starved. That separates the proxy
+from the heterogeneity, and it is v0.6.0, not built here.
 
 ## How to run
 
 ```sh
-python3 tests_projection.py   # 33/33 tests (stdlib only)
+python3 tests_projection.py   # 42/42 tests (stdlib only)
 python3 run_projection.py     # v0.1.0: 210 runs, ~45 s; judges C1-C7
 python3 run_projection_v0.2.0.py  # v0.2.0: 250 runs, ~77 s; judges G1-G6
 python3 run_projection_v0.3.0.py  # v0.3.0: 170 runs, ~45 s; judges H1-H6
 python3 run_projection_v0.4.0.py  # v0.4.0: 231 runs, ~88 s; judges K1-K6
+python3 run_projection_v0.5.0.py  # v0.5.0: 471 runs, ~3m10 s; judges M1-M6
 ```
 
 `run_projection.py` aborts before judging if the regression gate fails:
@@ -166,7 +198,11 @@ with cascades off must reproduce the frozen v0.1.0 empathy P/W for seed 7.
 OFF must reproduce the frozen v0.2.0 empathy P/W for seed 7.
 `run_projection_v0.4.0.py` adds a fourth gate: the gate forced ON
 (gate_var = infinity) must reproduce the frozen v0.3.0 spooky empathy P/W
-for seed 7.
+for seed 7. `run_projection_v0.5.0.py` adds three more: each gated arm
+forced ON with scale 1.0 reproduces the frozen v0.3.0 spooky P/W for
+seed 7; the ungated arm reproduces the frozen v0.4.0 ungated values;
+and arm V (the v0.4.0 gate unchanged) reproduces the frozen v0.4.0
+gated seed-7 P/W at sigma_w 0.50.
 Targets D* come from `frozen_reference.json`, the frozen v0.1.0 Phase 1
 reference, never re-measured.
 
@@ -184,10 +220,14 @@ not a chain of insights; a chain is threshold crossings linked through
 ring neighbours within 20 ticks, not a chain of insights. "Spooky" is
 nonlocal coupling in the toy (an antipode boost plus a global field),
 not quantum entanglement. "Hot" is phase noise sigma_w, not physical
-temperature. "The gate" is a variance threshold on the source (50-tick
-rolling variance of D below 4.8905517883035454e-05), not attention or
-awareness. "World" is a second ring of oscillators, not a
-place. No claim about real minds, brains, or living organisms.
+temperature. "The variance gate" is a threshold on the source's 50-tick
+rolling variance of D, "the D-level gate" is a threshold on the source's
+current overlap D — neither is attention or awareness.
+"Budget-preserving" means the drive is scaled by 1/calibration duty
+when the gate is ON, so the time-averaged drive equals A only when the
+realized duty equals the calibration duty. "World" is a second ring of
+oscillators, not a place. No claim about real minds, brains, or living
+organisms.
 
 ## Files
 
@@ -195,13 +235,15 @@ place. No claim about real minds, brains, or living organisms.
 - `prereg_v0.2.0.md` — frozen v0.2.0 claims and bars (before measurement).
 - `prereg_v0.3.0.md` — frozen v0.3.0 claims and bars (before measurement).
 - `prereg_v0.4.0.md` — frozen v0.4.0 claims and bars (before measurement).
+- `prereg_v0.5.0.md` — frozen v0.5.0 claims and bars (before measurement).
 - `projection.py` — source + world simulator (source bit-identical to
   calibrator v0.2.0 at gamma 0, cascades off).
 - `run_projection.py` — v0.1.0 runner + judge, with the regression gate.
 - `run_projection_v0.2.0.py` — v0.2.0 runner + judge, with both gates.
 - `run_projection_v0.3.0.py` — v0.3.0 runner + judge, with all three gates.
 - `run_projection_v0.4.0.py` — v0.4.0 runner + judge, with all four gates.
-- `tests_projection.py` — 33/33 tests.
+- `run_projection_v0.5.0.py` — v0.5.0 runner + judge, with all seven gates.
+- `tests_projection.py` — 42/42 tests.
 - `frozen_reference.json` — frozen v0.1.0 Phase 1 D* values.
 - `results_projection.md` — v0.1.0 measured results and reading (5/7).
 - `results_projection_data.json` — v0.1.0 per-run summaries (210 runs).
@@ -221,6 +263,11 @@ place. No claim about real minds, brains, or living organisms.
 - `results_projection_v0.4.0_data.json` — v0.4.0 per-run summaries
   (231 runs).
 - `results_projection_v0.4.0_raw.txt` — console output of the v0.4.0 run.
+- `results_projection_v0.5.0.md` — v0.5.0 measured results and reading
+  (1/6).
+- `results_projection_v0.5.0_data.json` — v0.5.0 per-run summaries
+  (471 runs).
+- `results_projection_v0.5.0_raw.txt` — console output of the v0.5.0 run.
 
 Built on: [self-observing-calibrator](https://github.com/sparkainlp-x/self-observing-calibrator)
 (v0.2.0) and [consciousness-waves-membrane](https://github.com/sparkainlp-x/consciousness-waves-membrane)

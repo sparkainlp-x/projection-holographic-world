@@ -8,7 +8,7 @@ authors:
     orcid: https://orcid.org/0009-0000-9778-5374
     affiliation: Spark AI NLP
 title: "Projection Holographic World — Stabilize, Then Project"
-version: 0.4.0
+version: 0.5.0
 date-released: 2026-12-08
 license: AGPL-3.0-only
 abstract: >-
@@ -78,7 +78,27 @@ abstract: >-
   duty 0.500, per-seed 0.218-0.767) and the world is preserved (W gated
   0.732 at 0.50, 8/10 seeds at or above 0.70), and gated W stays above the
   no-drive baseline, so the gate weakens the projection rather than
-  disordering the world. Classical toy only: D, P, W are
+  disordering the world. v0.5.0 (measured 2026-12-08, 471 runs, 1/6
+  claims PASS) adds the D-level gate (the drive is ON only while the
+  source's current D is above 0.9463587583991173, the pooled median D
+  from a source-only calibration) and budget-preserving gating (the ON
+  drive is scaled by 1/calibration duty = 2.0, so the time-averaged drive
+  still equals A = 0.02), in three arms: A (D-level, scale 1.0), B
+  (D-level, scale 2.0), C (variance gate, scale 2.0), plus arm V (the
+  v0.4.0 gate re-measured, reproducing v0.4.0 exactly). Budget restoration
+  is worth +0.06 consistently (B - A: +0.062 at 0.50; C - V: +0.057 at
+  0.50), and the one PASS is M4: Arm C beats the frozen v0.4.0 gated P
+  by +0.056 (0.549 vs 0.493). But the budget-restored arms still lose to
+  ungated at 0.50 (C -0.034, B -0.062), and the D-level gate at half duty
+  is worse than the variance gate at half duty (A 0.460 vs V 0.493,
+  M3 FAIL): the D-level gate selects genuinely clearer moments (mean D
+  ON vs OFF +0.0346, 2.5x the variance gate's +0.0136) yet loses,
+  because the pooled-median threshold starves low-D* seeds — seed 42
+  (D* 0.898) has duty 0.051 and its P at 0.50 collapses to 0.004 in Arm A
+  and 0.021 in Arm B, against 0.516 ungated. The cliff moves the wrong
+  way for every gated arm (ungated 0.478, C 0.446, B 0.427, A at the 0.40
+  grid edge). Gating has now failed four ways; C5 stands for a second,
+  sharper reason. Classical toy only: D, P, W are
   geometric overlaps, not consciousness or experience; "quantum projection"
   is a metaphor; intention, empathy, love, gravity, spooky and hot are
   named toy parameters, not measured human qualities; a eureka is a

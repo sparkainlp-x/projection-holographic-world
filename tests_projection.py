@@ -4,10 +4,12 @@
 
 Run: python3 tests_projection.py
 """
-from projection import (GATE_K, GATE_VAR, cascade_sizes_from_events,
+from projection import (D_GATE, GATE_K, GATE_VAR, SCALE_B, SCALE_C,
+                        cascade_sizes_from_events,
                         chain_sizes_from_events, d_star_for,
                         drive_multipliers, eureka_rate_in_window,
-                        run_projection, synergy, window_var)
+                        gate_decision, run_projection, synergy,
+                        window_var)
 
 # Frozen v0.2.0 values (calibrator results_lever_data.json / reference).
 BOTH_VAR_7_02 = 0.0005219733257178144
@@ -433,6 +435,176 @@ def test_gate_changes_world():
     print("gate changes world OK")
 
 
+# --- v0.5.0: D-level gate and budget-preserving gating ---
+
+def test_gate_decision_synthetic():
+    """The pure gate helper: variance mode ON for a short window or a
+    low variance, OFF for a high variance; D-level mode ON iff the
+    current D is at or above the threshold; unknown mode raises."""
+    from collections import deque
+    short = deque([0.94, 0.95], maxlen=GATE_K)
+    assert gate_decision("variance", 0.94, short, GATE_K, GATE_VAR, None)
+    steady = deque([0.94] * GATE_K, maxlen=GATE_K)
+    assert gate_decision("variance", 0.94, steady, GATE_K, GATE_VAR, None)
+    wild = deque([0.5 if i % 2 else 1.0 for i in range(GATE_K)],
+                 maxlen=GATE_K)
+    assert not gate_decision("variance", 0.94, wild, GATE_K, GATE_VAR,
+                             None)
+    assert gate_decision("d_level", 0.95, short, GATE_K, None, D_GATE)
+    assert gate_decision("d_level", D_GATE, short, GATE_K, None, D_GATE)
+    assert not gate_decision("d_level", 0.90, short, GATE_K, None,
+                             D_GATE)
+    try:
+        gate_decision("loud", 0.95, short, GATE_K, GATE_VAR, D_GATE)
+    except ValueError:
+        print("gate decision synthetic OK")
+        return
+    raise AssertionError("unknown gate_mode did not raise")
+
+
+def test_d_gate_required():
+    """gated=True with gate_mode='d_level' and no d_gate must fail
+    loudly, not silently default."""
+    try:
+        run_projection(7, 0.20, 0.20, "empathy", cascade=True,
+                       spooky=True, gated=True, gate_mode="d_level")
+    except ValueError:
+        print("d gate required OK")
+        return
+    raise AssertionError("d_level gate without d_gate did not raise")
+
+
+def test_d_level_forced_on_reproduces_v030():
+    """D-level gate forced ON (d_gate = -infinity, scale 1.0) must
+    reproduce the frozen v0.3.0 spooky P/W for seed 7 at the main
+    condition (within 1e-12, never ==) — and the full P/W series
+    bit-for-bit, since the gate consumes no RNG and multiplies the
+    drive by exactly 1.0 when ON."""
+    forced = run_projection(7, 0.20, 0.20, "empathy", cascade=True,
+                            spooky=True, gated=True, gate_mode="d_level",
+                            d_gate=float("-inf"), gate_scale=1.0)
+    assert abs(forced["P"] - V030_P7_SPOOKY) < 1e-12, forced["P"]
+    assert abs(forced["W"] - V030_W7_SPOOKY) < 1e-12, forced["W"]
+    ungated = run_projection(7, 0.20, 0.20, "empathy", cascade=True,
+                             spooky=True)
+    assert forced["p_series"] == ungated["p_series"]
+    assert forced["w_series"] == ungated["w_series"]
+    assert forced["duty"] == 1.0
+    print("D-level gate forced ON reproduces v0.3.0 OK")
+
+
+def test_d_level_always_off_reproduces_baseline():
+    """D-level gate with d_gate = +infinity never fires (D <= 1), so
+    the drive is zero every tick and the world must equal the
+    no-projection baseline bit-for-bit."""
+    off = run_projection(7, 0.20, 0.20, "empathy", cascade=True,
+                         spooky=True, gated=True, gate_mode="d_level",
+                         d_gate=float("inf"), gate_scale=1.0)
+    base = run_projection(7, 0.20, 0.20, "none")
+    assert off["duty"] == 0.0
+    assert off["p_series"] == base["p_series"]
+    assert off["w_series"] == base["w_series"]
+    print("D-level gate always OFF reproduces baseline OK")
+
+
+def test_budget_scale_mean_drive():
+    """Budget-preserving gating must scale the time-averaged drive by
+    exactly duty x scale: mean_gate_scale == duty * gate_scale (within
+    1e-12) for Arm B (D-level, scale 2.0) and Arm C (variance, scale
+    2.0) at sigma_w 0.50, and == duty for Arm A (scale 1.0). This is
+    the wiring check for the budget-preserving machinery: with duty
+    0.5 the mean drive factor is 1.0, i.e. the mean drive is A."""
+    for mode, kw in (
+            ("A", {"gate_mode": "d_level", "d_gate": D_GATE,
+                   "gate_scale": 1.0}),
+            ("B", {"gate_mode": "d_level", "d_gate": D_GATE,
+                   "gate_scale": SCALE_B}),
+            ("C", {"gate_mode": "variance", "gate_var": GATE_VAR,
+                   "gate_scale": SCALE_C})):
+        r = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                           spooky=True, gated=True, **kw)
+        assert abs(r["mean_gate_scale"]
+                   - r["duty"] * kw["gate_scale"]) < 1e-12, (
+                       mode, r["mean_gate_scale"], r["duty"])
+    print("budget scale mean drive OK")
+
+
+def test_d_level_determinism():
+    """Same Arm B run twice gives identical series, duty and chains."""
+    a = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                       spooky=True, gated=True, gate_mode="d_level",
+                       d_gate=D_GATE, gate_scale=SCALE_B)
+    b = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                       spooky=True, gated=True, gate_mode="d_level",
+                       d_gate=D_GATE, gate_scale=SCALE_B)
+    assert a["p_series"] == b["p_series"]
+    assert a["w_series"] == b["w_series"]
+    assert a["duty"] == b["duty"]
+    assert a["chain_sizes"] == b["chain_sizes"]
+    print("D-level determinism OK")
+
+
+def test_d_level_duty_in_range():
+    """With the frozen median threshold the D-level gate must be a real
+    gate at the main condition (sigma_w 0.50): mean duty over the 10
+    seeds in [0.20, 0.80] (the calibration duty is 0.500), and every
+    single seed strictly between 0 and 1. The source D series is
+    untouched by the gate (gamma = 0), so the duties equal the
+    calibration duties exactly (seed 42 lowest at 0.051, seed 3
+    highest at 0.891)."""
+    seeds = (7, 21, 42, 3, 11, 13, 17, 23, 29, 31)
+    duties = [run_projection(s, 0.20, 0.50, "empathy", cascade=True,
+                             spooky=True, gated=True, gate_mode="d_level",
+                             d_gate=D_GATE, gate_scale=1.0)
+              ["duty"] for s in seeds]
+    mean_duty = sum(duties) / len(duties)
+    assert 0.20 <= mean_duty <= 0.80, (mean_duty, duties)
+    assert all(0.0 < d < 1.0 for d in duties), duties
+    assert abs(duties[2] - 0.051) < 0.005, duties  # seed 42, lowest
+    assert abs(duties[3] - 0.891) < 0.005, duties  # seed 3, highest
+    print(f"D-level duty in range OK (mean {mean_duty:.3f})")
+
+
+def test_d_level_selects_clearer_moments():
+    """The D-level gate must select clearer moments by construction:
+    ON ticks have D >= D_GATE and OFF ticks have D < D_GATE, so the
+    mean D during ON ticks exceeds the mean D during OFF ticks for
+    Arms A and B at sigma_w 0.50 (compare v0.4.0's +0.0136 for the
+    variance gate — the D-level gap should be far larger)."""
+    for mode, kw in (
+            ("A", {"gate_mode": "d_level", "d_gate": D_GATE,
+                   "gate_scale": 1.0}),
+            ("B", {"gate_mode": "d_level", "d_gate": D_GATE,
+                   "gate_scale": SCALE_B})):
+        r = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                           spooky=True, gated=True, **kw)
+        assert r["d_on_mean"] > D_GATE > r["d_off_mean"], (
+            mode, r["d_on_mean"], r["d_off_mean"])
+        assert r["d_on_mean"] - r["d_off_mean"] > 0.02, (
+            mode, r["d_on_mean"] - r["d_off_mean"])
+    print("D-level selects clearer moments OK")
+
+
+def test_variance_budget_scale_changes_world():
+    """Arm C (variance gate, scale 2.0) must differ from Arm V
+    (variance gate, scale 1.0) and from the ungated run at sigma_w
+    0.50 — the scale is a real drive change, not a no-op — and its
+    mean drive factor must be 2 x its duty."""
+    ungated = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                             spooky=True)
+    v = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                       spooky=True, gated=True, gate_mode="variance",
+                       gate_var=GATE_VAR, gate_scale=1.0)
+    c = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                       spooky=True, gated=True, gate_mode="variance",
+                       gate_var=GATE_VAR, gate_scale=SCALE_C)
+    assert c["p_series"] != v["p_series"]
+    assert c["p_series"] != ungated["p_series"]
+    assert v["duty"] == c["duty"]  # same gate, same ON ticks
+    assert abs(c["mean_gate_scale"] - 2.0 * c["duty"]) < 1e-12
+    print("variance budget scale changes world OK")
+
+
 if __name__ == "__main__":
     test_reference_loads()
     test_determinism()
@@ -467,4 +639,13 @@ if __name__ == "__main__":
     test_gate_determinism()
     test_gate_duty_in_range()
     test_gate_changes_world()
-    print("33/33 tests pass")
+    test_gate_decision_synthetic()
+    test_d_gate_required()
+    test_d_level_forced_on_reproduces_v030()
+    test_d_level_always_off_reproduces_baseline()
+    test_budget_scale_mean_drive()
+    test_d_level_determinism()
+    test_d_level_duty_in_range()
+    test_d_level_selects_clearer_moments()
+    test_variance_budget_scale_changes_world()
+    print("42/42 tests pass")
