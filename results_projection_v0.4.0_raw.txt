@@ -1,0 +1,47 @@
+Reference loaded: 70 frozen D* values (v0.1.0 Phase 1).
+Gate: K=50 ticks, GATE_VAR=4.890552e-05 (frozen median).
+Regression gate 1 OK: source BOTH ratio 0.9159 == frozen v0.2.0 0.9158506620072608.
+Regression gate 2 OK: gamma 0, cascade off reproduces frozen v0.1.0 (seed 7 P=0.730825 W=0.841957).
+Regression gate 3 OK: gamma 0, cascade ON, spooky OFF reproduces frozen v0.2.0 (seed 7 P=0.742710 W=0.828242).
+Regression gate 4 OK: gate forced ON reproduces frozen v0.3.0 spooky (seed 7 P=0.753815 W=0.820593).
+Projection v0.4.0 run done: 231 runs.
+
+P/W/P+W/duty per sigma_w (empathy+blend+spooky, cascades ON):
+sigma_w | mode | P | W | P+W | D_src | duty | chain | rate
+0.40 | ungated | 0.652 | 0.812 | 1.464 | 0.9394 | 1.000 | 7.344 | 175.96
+0.40 | gated   | 0.570 | 0.822 | 1.393 | 0.9394 | 0.500 | 6.647 | 150.62
+0.45 | ungated | 0.621 | 0.791 | 1.412 | 0.9394 | 1.000 | 9.943 | 191.44
+0.45 | gated   | 0.535 | 0.785 | 1.320 | 0.9394 | 0.500 | 7.844 | 165.30
+0.50 | ungated | 0.584 | 0.762 | 1.345 | 0.9394 | 1.000 | 10.952 | 203.22
+0.50 | gated   | 0.493 | 0.732 | 1.225 | 0.9394 | 0.500 | 9.800 | 177.60
+0.55 | ungated | 0.530 | 0.721 | 1.251 | 0.9394 | 1.000 | 12.033 | 208.74
+0.55 | gated   | 0.415 | 0.621 | 1.036 | 0.9394 | 0.500 | 9.859 | 178.10
+0.60 | ungated | 0.403 | 0.593 | 0.995 | 0.9394 | 1.000 | 11.682 | 197.82
+0.60 | gated   | 0.308 | 0.463 | 0.771 | 0.9394 | 0.500 | 11.241 | 178.20
+0.65 | ungated | 0.355 | 0.463 | 0.818 | 0.9394 | 1.000 | 12.807 | 209.06
+0.65 | gated   | 0.329 | 0.429 | 0.758 | 0.9394 | 0.500 | 12.415 | 205.90
+0.70 | ungated | 0.327 | 0.390 | 0.717 | 0.9394 | 1.000 | 12.302 | 220.18
+0.70 | gated   | 0.227 | 0.268 | 0.495 | 0.9394 | 0.500 | 11.173 | 194.78
+0.20 | ungated | 0.740 | 0.862 | 1.601 | 0.9394 | 1.000 | 4.466 | 98.12
+0.20 | gated   | 0.658 | 0.916 | 1.574 | 0.9394 | 0.500 | 4.082 | 76.16
+
+K1/K6 per-seed P:
+sigma_w 0.50 ungated: [0.635, 0.495, 0.516, 0.551, 0.501, 0.725, 0.617, 0.608, 0.664, 0.525]
+sigma_w 0.50 gated:   [0.563, 0.438, 0.347, 0.49, 0.122, 0.699, 0.615, 0.585, 0.625, 0.445]
+sigma_w 0.20 ungated: [0.754, 0.719, 0.66, 0.758, 0.682, 0.788, 0.774, 0.758, 0.774, 0.73]
+sigma_w 0.20 gated:   [0.698, 0.635, 0.549, 0.705, 0.496, 0.696, 0.714, 0.709, 0.738, 0.635]
+
+Duty per seed at 0.50 (gated): [0.393, 0.501, 0.218, 0.767, 0.31, 0.239, 0.709, 0.614, 0.624, 0.625] (mean 0.500, range 0.218-0.767)
+Duty at 0.20 (gated): 0.500; at 0.70 (gated): 0.500.
+
+Cliffs (P crosses 0.60 downward, interpolated): ungated 0.478 (0.45, 0.5), gated 0.400 None.
+
+Scoreboard (bars frozen in prereg_v0.4.0.md):
+K1 gated-ungated P at 0.50 >= +0.10: 0.493 - 0.584 = -0.091 -> FAIL
+K2 gated-ungated P+W at 0.50 >= +0.05: 1.225 - 1.345 = -0.121 -> FAIL
+K3 cliff gated - ungated >= +0.05: 0.400 - 0.478 = -0.078 -> FAIL
+K4 mean duty at 0.50 in [0.20, 0.80]: 0.500 -> PASS
+K5 W gated at 0.50 >= 0.70: 0.732 -> PASS
+K6 gate gain 0.50 - 0.20 >= +0.05: -0.091 - -0.082 = -0.009 -> FAIL
+
+Score: 2/6 claims PASS.

@@ -8,7 +8,7 @@ authors:
     orcid: https://orcid.org/0009-0000-9778-5374
     affiliation: Spark AI NLP
 title: "Projection Holographic World — Stabilize, Then Project"
-version: 0.3.0
+version: 0.4.0
 date-released: 2026-12-08
 license: AGPL-3.0-only
 abstract: >-
@@ -64,7 +64,21 @@ abstract: >-
   hottest there are more eurekas but they chain shorter. The win-win box
   breaks between sigma_w 0.40 and 0.70, not at the 1.10 melt point:
   P = 0.327 at 0.70 (0/10 seeds reach 0.60) — the projection melts
-  before the membrane does. Classical toy only: D, P, W are
+  before the membrane does. v0.4.0 (measured 2026-12-08, 231 runs, 2/6
+  claims PASS) adds coherence-gated projection: the drive is ON only
+  while the source is steady — the variance of D over the last 50 ticks
+  below 4.8905517883035454e-05, the pooled median short-window variance
+  from a source-only calibration — plus a fine cliff sweep (sigma_w
+  0.40 to 0.70 in 0.05 steps). The gate FAILS: at sigma_w 0.50 gated P
+  is 0.493 vs ungated 0.584 (-0.091), and P falls at every sigma_w,
+  because duty is 0.500 and the gate buys only a +1.4% clearer source
+  (mean D 0.9460 during ON ticks vs 0.9324 during OFF ticks) — steadiness
+  is the wrong proxy for clarity. The cliff moves the wrong way (ungated
+  0.478, gated at or below the 0.40 grid edge). The gate is real (mean
+  duty 0.500, per-seed 0.218-0.767) and the world is preserved (W gated
+  0.732 at 0.50, 8/10 seeds at or above 0.70), and gated W stays above the
+  no-drive baseline, so the gate weakens the projection rather than
+  disordering the world. Classical toy only: D, P, W are
   geometric overlaps, not consciousness or experience; "quantum projection"
   is a metaphor; intention, empathy, love, gravity, spooky and hot are
   named toy parameters, not measured human qualities; a eureka is a

@@ -33,6 +33,14 @@ v0.3.0 adds (see prereg_v0.3.0.md):
              (source sigma stays 0.20); the world is heated, not the
              source.
 
+v0.4.0 adds (see prereg_v0.4.0.md):
+  gate     - coherence-gated projection: the drive is ON only while the
+             source is steady — the variance of D over the last GATE_K
+             ticks is below GATE_VAR. The world receives the intention
+             in clear bursts, not as a time average. The gate consumes
+             no RNG; with gate_var = infinity it is always ON and the
+             run reproduces the ungated trajectory exactly.
+
 Conditions (see prereg.md for v0.1.0, prereg_v0.2.0.md for v0.2.0):
   none      - no projection (baseline: P0, W0).
   empathy   - state-dependent coupling (listen first): the drive budget A
@@ -53,6 +61,7 @@ import json
 import math
 import os
 import random
+from collections import deque
 
 N = 48
 KAPPA = 0.5
@@ -73,6 +82,9 @@ CASCADE_BOOST = 1.5  # frozen drive multiplier on a eureka's neighbours
 CASCADE_WINDOW = 20  # frozen boost length in ticks
 SPOOKY_FIELD = 1.1  # frozen global-field multiplier (prereg_v0.3.0.md)
 ANTIPODE = N // 2  # 24: a site's antipode is j + 24 mod 48
+GATE_K = 50  # frozen steadiness window in ticks (prereg_v0.4.0.md)
+GATE_VAR = 4.8905517883035454e-05  # frozen median 50-tick D variance
+# (pooled median from a source-only calibration; prereg_v0.4.0.md)
 
 _REF_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "frozen_reference.json")
@@ -185,9 +197,21 @@ def eureka_rate_in_window(events, t0, t1):
     return n * 100.0 / (t1 - t0 + 1)
 
 
+def window_var(window):
+    """Population variance of the values in window (a deque or list).
+    Pure function, no RNG. Same /n convention as the variances
+    elsewhere in this file."""
+    n = len(window)
+    if n == 0:
+        return 0.0
+    m = sum(window) / n
+    return sum((x - m) ** 2 for x in window) / n
+
+
 def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
                    a_overwrite=None, gamma=0.0, cascade=False,
-                   spooky=False):
+                   spooky=False, gated=False, gate_k=GATE_K,
+                   gate_var=None):
     """One projection run. Returns P/W means and variances over the measure
     window, the source D mean/var over the calibrator measure window
     (ticks >= TRANSIENT), the P/W series, and (v0.2.0/v0.3.0) cascade
@@ -203,8 +227,19 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
     prereg_v0.3.0.md); implies cascade detection. With gamma = 0.0,
     cascade = False and spooky = False this reproduces v0.1.0 exactly;
     with cascade = True and spooky = False it reproduces v0.2.0 exactly.
+    gated: coherence gate on (see prereg_v0.4.0.md). The drive is ON
+    only while the variance of D over the last gate_k ticks is below
+    gate_var; otherwise the drive is zero for that tick. The gate
+    multiplies the final per-site drive (after empathy allocation and
+    cascade/spooky multipliers); eureka detection and boost bookkeeping
+    continue regardless of gate state. The gate consumes no RNG. With
+    gated = True and gate_var = infinity the gate is always ON and the
+    run reproduces the ungated trajectory exactly. gated = True
+    requires gate_var (a float); otherwise ValueError.
     """
     ref = load_reference()
+    if gated and gate_var is None:
+        raise ValueError("gated=True requires gate_var (a float)")
     rng = random.Random(seed * 1000 + 7)
     obs_rng = random.Random(seed * 1000 + 99)
     wrng = random.Random(seed * 1000 + 777)
@@ -218,6 +253,10 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
     total = TRANSIENT + MEASURE
     p_series, w_series = [], []
     d_series = []  # source D over the calibrator measure window
+    d_all = []  # source D for every tick (gate window + diagnostics)
+    d_window = deque(maxlen=gate_k)  # last gate_k D values (v0.4.0)
+    gate_on_ticks = 0  # projection-window ticks with the drive ON
+    gate_total_ticks = 0  # projection-window ticks (drive ON or OFF)
     events = []  # (tick, site) eureka events, time-ordered
     boost_until = [0] * N  # site j is boosted while t < boost_until[j]
     spooky_until = 0  # global field active while t < spooky_until
@@ -225,6 +264,8 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
     for t in range(total):
         # --- source: calibrator v0.2.0 (SELF gain 4.0 lever both; OBS if unstab)
         d = sum(math.cos(th[i] - psi[i]) for i in range(N)) / N
+        d_all.append(d)
+        d_window.append(d)
         if condition == "unstab":
             delta = 0.0
         else:
@@ -250,6 +291,18 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
                 mults = drive_multipliers(boost_until, spooky_until, t,
                                           spooky)
                 betas = [b * m for b, m in zip(betas, mults)]
+            if gated:
+                # coherence gate (v0.4.0): drive ON only while the
+                # source is steady. The window is full (gate_k values)
+                # long before the projection window starts; if it were
+                # ever short, the gate defaults to ON.
+                steady = (len(d_window) < gate_k
+                          or window_var(d_window) < gate_var)
+                gate_total_ticks += 1
+                if steady:
+                    gate_on_ticks += 1
+                else:
+                    betas = [0.0] * N
         else:
             betas = [0.0] * N
             kp_w = KP
@@ -326,7 +379,10 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
     return {"P": mp, "W": mw_, "P+W": mp + mw_, "varP": vp, "varW": vw,
             "d_src_mean": md, "d_src_var": vd,
             "offset": md - d_star, "p_series": p_series,
-            "w_series": w_series,
+            "w_series": w_series, "d_all": d_all,
+            "duty": (gate_on_ticks / gate_total_ticks) if gated else 1.0,
+            "gate_on_ticks": gate_on_ticks,
+            "gate_total_ticks": gate_total_ticks,
             "cascade_mean": cascade_mean, "cascade_n": len(seed_sizes),
             "cascade_sizes": seed_sizes, "n_eurekas": len(events),
             "chain_mean": chain_mean, "chain_n": len(seed_chains),

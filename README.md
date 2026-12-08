@@ -42,6 +42,33 @@ parameters, in Jean's words:
   while the field is active: 1.65). A coupling rule, not entanglement.
 - **Hot** = the world heated: world noise sigma_w swept up to the melt
   point 1.10 (source sigma stays 0.20). Phase noise, not temperature.
+- **Gate** = coherence-gated projection: the drive is ON only while the
+  source is steady — the variance of D over the last 50 ticks is below
+  4.8905517883035454e-05 (the pooled median short-window variance). A
+  variance threshold, not attention or awareness.
+
+## Headline result (v0.4.0, measured 2026-12-08, 2/6 claims PASS)
+
+- **The gate fails — it halves the drive for a +1.4% clearer source**
+  (K1 FAIL): at sigma_w 0.50, gated P 0.493 vs ungated 0.584 (−0.091),
+  and P falls at every sigma_w (−0.082 at 0.20, −0.100 at 0.70). A
+  diagnostic on the returned D series shows why: mean D during ON
+  ticks is 0.9460 vs 0.9324 during OFF ticks (+0.0136). Steadiness (low
+  variance) correlates only weakly with clarity (high D) — the gate
+  buys a barely clearer source at the price of half the drive.
+- **The cliff moves the wrong way** (K3 FAIL): ungated, P crosses 0.60
+  at sigma_w 0.478 (bracket 0.45–0.50) — the fine grid pins the v0.3.0
+  cliff. Gated, P is already 0.570 at 0.40, so the crossing sits at or
+  below the grid edge. Gating shrinks the usable band by at least one
+  grid step instead of extending it.
+- **The gate is real, and the world is preserved** (K4, K5 PASS): mean
+  duty 0.500 (per-seed 0.218–0.767), and W gated 0.732 at 0.50 (8/10
+  seeds >= 0.70). But W is lower than ungated (0.762): the gate costs W
+  too at 0.50, just less than it costs P. The gate's disadvantage is
+  flat across heat (K6 FAIL, −0.009) — no cliff shape at all.
+- **No active disordering**: gated W stays above the no-drive baseline
+  at 0.50 (0.732 vs 0.586) and 0.70 (0.268 vs 0.203). The gate weakens
+  the projection; it does not disorder the world beyond removing drive.
 
 ## Headline result (v0.3.0, measured 2026-12-08, 5/6 claims PASS)
 
@@ -114,18 +141,21 @@ is the wrong order for a projection that transfers the mean. Gravity did
 not rescue either: it trades P for W and substitutes for the anchor.
 Spooky extends the usable band into the heat without moving the cliff:
 the projection melts near sigma_w 0.5, well below the membrane's 1.10.
-The next experiment is still a coherence-gated projection: broadcast only
-while the source is steady, so the world receives the intention in clear
-bursts rather than as a time average — v0.4.0, with a finer 0.40–0.70
-sweep to pin the cliff first.
+The coherence gate (v0.4.0) did not rescue it either: gating on
+steadiness halves the drive for a +1.4% clearer source, and P falls
+everywhere. The sharp next experiment is a gate on D LEVEL — broadcast
+only when D itself is high (the source is actually clear, not merely
+steady) — and, as a second candidate, budget-preserving gating: the same
+mean drive, concentrated into the clear moments instead of halved.
 
 ## How to run
 
 ```sh
-python3 tests_projection.py   # 26/26 tests (stdlib only)
+python3 tests_projection.py   # 33/33 tests (stdlib only)
 python3 run_projection.py     # v0.1.0: 210 runs, ~45 s; judges C1-C7
 python3 run_projection_v0.2.0.py  # v0.2.0: 250 runs, ~77 s; judges G1-G6
 python3 run_projection_v0.3.0.py  # v0.3.0: 170 runs, ~45 s; judges H1-H6
+python3 run_projection_v0.4.0.py  # v0.4.0: 231 runs, ~88 s; judges K1-K6
 ```
 
 `run_projection.py` aborts before judging if the regression gate fails:
@@ -134,6 +164,9 @@ the source BOTH mean var ratio must reproduce the frozen v0.2.0 value
 with cascades off must reproduce the frozen v0.1.0 empathy P/W for seed 7.
 `run_projection_v0.3.0.py` adds a third gate: gamma 0, cascade ON, spooky
 OFF must reproduce the frozen v0.2.0 empathy P/W for seed 7.
+`run_projection_v0.4.0.py` adds a fourth gate: the gate forced ON
+(gate_var = infinity) must reproduce the frozen v0.3.0 spooky empathy P/W
+for seed 7.
 Targets D* come from `frozen_reference.json`, the frozen v0.1.0 Phase 1
 reference, never re-measured.
 
@@ -151,7 +184,9 @@ not a chain of insights; a chain is threshold crossings linked through
 ring neighbours within 20 ticks, not a chain of insights. "Spooky" is
 nonlocal coupling in the toy (an antipode boost plus a global field),
 not quantum entanglement. "Hot" is phase noise sigma_w, not physical
-temperature. "World" is a second ring of oscillators, not a
+temperature. "The gate" is a variance threshold on the source (50-tick
+rolling variance of D below 4.8905517883035454e-05), not attention or
+awareness. "World" is a second ring of oscillators, not a
 place. No claim about real minds, brains, or living organisms.
 
 ## Files
@@ -159,12 +194,14 @@ place. No claim about real minds, brains, or living organisms.
 - `prereg.md` — frozen v0.1.0 claims and bars (before measurement).
 - `prereg_v0.2.0.md` — frozen v0.2.0 claims and bars (before measurement).
 - `prereg_v0.3.0.md` — frozen v0.3.0 claims and bars (before measurement).
+- `prereg_v0.4.0.md` — frozen v0.4.0 claims and bars (before measurement).
 - `projection.py` — source + world simulator (source bit-identical to
   calibrator v0.2.0 at gamma 0, cascades off).
 - `run_projection.py` — v0.1.0 runner + judge, with the regression gate.
 - `run_projection_v0.2.0.py` — v0.2.0 runner + judge, with both gates.
 - `run_projection_v0.3.0.py` — v0.3.0 runner + judge, with all three gates.
-- `tests_projection.py` — 26/26 tests.
+- `run_projection_v0.4.0.py` — v0.4.0 runner + judge, with all four gates.
+- `tests_projection.py` — 33/33 tests.
 - `frozen_reference.json` — frozen v0.1.0 Phase 1 D* values.
 - `results_projection.md` — v0.1.0 measured results and reading (5/7).
 - `results_projection_data.json` — v0.1.0 per-run summaries (210 runs).
@@ -179,6 +216,11 @@ place. No claim about real minds, brains, or living organisms.
 - `results_projection_v0.3.0_data.json` — v0.3.0 per-run summaries
   (170 runs).
 - `results_projection_v0.3.0_raw.txt` — console output of the v0.3.0 run.
+- `results_projection_v0.4.0.md` — v0.4.0 measured results and reading
+  (2/6).
+- `results_projection_v0.4.0_data.json` — v0.4.0 per-run summaries
+  (231 runs).
+- `results_projection_v0.4.0_raw.txt` — console output of the v0.4.0 run.
 
 Built on: [self-observing-calibrator](https://github.com/sparkainlp-x/self-observing-calibrator)
 (v0.2.0) and [consciousness-waves-membrane](https://github.com/sparkainlp-x/consciousness-waves-membrane)

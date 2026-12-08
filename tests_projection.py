@@ -4,10 +4,10 @@
 
 Run: python3 tests_projection.py
 """
-from projection import (cascade_sizes_from_events,
+from projection import (GATE_K, GATE_VAR, cascade_sizes_from_events,
                         chain_sizes_from_events, d_star_for,
                         drive_multipliers, eureka_rate_in_window,
-                        run_projection, synergy)
+                        run_projection, synergy, window_var)
 
 # Frozen v0.2.0 values (calibrator results_lever_data.json / reference).
 BOTH_VAR_7_02 = 0.0005219733257178144
@@ -21,6 +21,10 @@ V010_W7 = 0.841957478658132
 # cascade ON, gamma 0, main condition).
 V020_P7_CASC = 0.742710110077931
 V020_W7_CASC = 0.8282418247383567
+# Frozen v0.3.0 values (results_projection_v0.3.0_data.json, seed 7,
+# cascade ON, spooky ON, gamma 0, main condition).
+V030_P7_SPOOKY = 0.7538153190229306
+V030_W7_SPOOKY = 0.8205925202488346
 
 
 def test_reference_loads():
@@ -332,6 +336,103 @@ def test_chain_window_bounds():
     print("chain window bounds OK")
 
 
+# --- v0.4.0: coherence-gated projection ---
+
+def test_window_var():
+    """Population variance: [1,2,3] -> 2/3; constant -> 0; empty -> 0."""
+    assert abs(window_var([1, 2, 3]) - 2.0 / 3.0) < 1e-12
+    assert window_var([5, 5, 5]) == 0.0
+    assert window_var([]) == 0.0
+    assert abs(window_var([0.0, 2.0]) - 1.0) < 1e-12
+    print("window var OK")
+
+
+def test_gate_var_required():
+    """gated=True without gate_var must fail loudly, not silently
+    default."""
+    try:
+        run_projection(7, 0.20, 0.20, "empathy", cascade=True,
+                       spooky=True, gated=True)
+    except ValueError:
+        print("gate var required OK")
+        return
+    raise AssertionError("gated=True without gate_var did not raise")
+
+
+def test_gate_forced_on_reproduces_v030():
+    """Gate forced ON (gate_var = infinity) must reproduce the frozen
+    v0.3.0 spooky P/W for seed 7 at the main condition (within 1e-12,
+    never ==: the 3.12 sum() changes the last ulp on 3.11) — and the
+    full P/W series bit-for-bit, since the gate consumes no RNG and
+    multiplies the drive by exactly 1.0 when ON."""
+    forced = run_projection(7, 0.20, 0.20, "empathy", cascade=True,
+                            spooky=True, gated=True, gate_var=float("inf"))
+    assert abs(forced["P"] - V030_P7_SPOOKY) < 1e-12, forced["P"]
+    assert abs(forced["W"] - V030_W7_SPOOKY) < 1e-12, forced["W"]
+    ungated = run_projection(7, 0.20, 0.20, "empathy", cascade=True,
+                             spooky=True)
+    assert forced["p_series"] == ungated["p_series"]
+    assert forced["w_series"] == ungated["w_series"]
+    assert forced["duty"] == 1.0
+    print("gate forced ON reproduces v0.3.0 OK")
+
+
+def test_gate_always_off_reproduces_baseline():
+    """Gate var 0.0 is never satisfied (variance >= 0), so the drive is
+    zero every tick and the world must equal the no-projection baseline
+    bit-for-bit (eureka detection runs but cannot feed back through a
+    zeroed drive)."""
+    off = run_projection(7, 0.20, 0.20, "empathy", cascade=True,
+                         spooky=True, gated=True, gate_var=0.0)
+    base = run_projection(7, 0.20, 0.20, "none")
+    assert off["duty"] == 0.0
+    assert off["p_series"] == base["p_series"]
+    assert off["w_series"] == base["w_series"]
+    print("gate always OFF reproduces baseline OK")
+
+
+def test_gate_determinism():
+    """Same gated run twice gives identical series, duty and chains."""
+    a = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                       spooky=True, gated=True, gate_var=GATE_VAR)
+    b = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                       spooky=True, gated=True, gate_var=GATE_VAR)
+    assert a["p_series"] == b["p_series"]
+    assert a["w_series"] == b["w_series"]
+    assert a["duty"] == b["duty"]
+    assert a["chain_sizes"] == b["chain_sizes"]
+    print("gate determinism OK")
+
+
+def test_gate_duty_in_range():
+    """With the frozen median threshold the gate must be a real gate at
+    the main condition (sigma_w 0.50): mean duty over the 10 seeds in
+    [0.20, 0.80] (the K4 bar), and every single seed strictly between
+    0 and 1 (it fires sometimes and rests sometimes)."""
+    seeds = (7, 21, 42, 3, 11, 13, 17, 23, 29, 31)
+    duties = [run_projection(s, 0.20, 0.50, "empathy", cascade=True,
+                             spooky=True, gated=True, gate_var=GATE_VAR)
+              ["duty"] for s in seeds]
+    mean_duty = sum(duties) / len(duties)
+    assert 0.20 <= mean_duty <= 0.80, (mean_duty, duties)
+    assert all(0.0 < d < 1.0 for d in duties), duties
+    print(f"gate duty in range OK (mean {mean_duty:.3f})")
+
+
+def test_gate_changes_world():
+    """The gate must actually switch the drive: at sigma_w 0.50 the
+    gated run differs from the ungated run and its duty is strictly
+    between 0 and 1."""
+    ungated = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                             spooky=True)
+    gated = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                           spooky=True, gated=True, gate_var=GATE_VAR)
+    assert gated["p_series"] != ungated["p_series"]
+    assert 0.0 < gated["duty"] < 1.0, gated["duty"]
+    assert gated["gate_total_ticks"] == 1500
+    print("gate changes world OK")
+
+
 if __name__ == "__main__":
     test_reference_loads()
     test_determinism()
@@ -359,4 +460,11 @@ if __name__ == "__main__":
     test_spooky_bounded_A0()
     test_hot_determinism()
     test_chain_window_bounds()
-    print("26/26 tests pass")
+    test_window_var()
+    test_gate_var_required()
+    test_gate_forced_on_reproduces_v030()
+    test_gate_always_off_reproduces_baseline()
+    test_gate_determinism()
+    test_gate_duty_in_range()
+    test_gate_changes_world()
+    print("33/33 tests pass")
