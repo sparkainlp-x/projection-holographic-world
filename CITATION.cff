@@ -1,0 +1,79 @@
+# Copyright (c) 2026 Jean-Francois Brisson (Spark AI NLP)
+# SPDX-License-Identifier: AGPL-3.0-only
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+authors:
+  - family-names: Brisson
+    given-names: Jean-Francois
+    orcid: https://orcid.org/0009-0000-9778-5374
+    affiliation: Spark AI NLP
+title: "Projection Holographic World — Stabilize, Then Project"
+version: 0.3.0
+date-released: 2026-12-08
+license: AGPL-3.0-only
+abstract: >-
+  Preregistered classical toy simulation testing the next step of the
+  self-observing calibrator arc: after the loop stabilizes an internal
+  state, can that state be projected into a world pattern, carrying the
+  intention without erasing the world's own pattern? Two rings of 48 phase
+  oscillators: the source ring holds the intended pattern psi and is
+  stabilized by the calibrator v0.2.0 loop (SELF-fine, gain 4.0, both
+  levers); the world ring has its own native pattern chi = psi + 1.0 rad
+  and its own noise. The projection broadcasts the source's stabilized
+  phases into the world. Three named toy parameters: intention (the target
+  pattern), empathy (state-dependent coupling, drive allocated by local
+  world disorder), love (blending: the drive is added on top of the
+  world's own anchor, versus overwrite, which switches the anchor off).
+  Measured 2026-12-08 on 10 seeds, 210 runs, regression gate reproducing
+  the frozen v0.2.0 BOTH mean var ratio 0.9158506620072608: 5/7 claims
+  PASS. The win-win box is real (P = 0.704 vs baseline 0.517, W = 0.890
+  vs baseline 0.943); love beats overwrite on world integrity by 0.135
+  at matched fidelity; the empathy advantage rises monotonically with
+  world disorder (-0.105 to -0.023, C7 PASS). Two claims FAIL and are
+  kept failed: empathy loses the P+W sum to blind coupling by 0.068 (the
+  cheap P is on the ordered sites), and stabilize-first changes nothing
+  about the projection (P 0.704 vs 0.704, gap -0.000 seed by seed) because
+  the loop holds mean D at D* and a time-averaged projection inherits the
+  mean. v0.2.0 (measured 2026-12-08, 250 runs, 2/6 claims PASS) adds
+  bidirectional gravity (world pulls the source back, gamma in {0, 0.005,
+  0.01, 0.02}), the love+gravity synergy factor S (2x2 interaction on
+  P+W), and eureka cascades (a site crossing local fidelity 0.9 boosts its
+  neighbours' drive x1.5 for 20 ticks). Gravity does not add joint order:
+  P+W is flat across the gamma grid (1.597 to 1.589) while P falls (0.725
+  to 0.675) and W rises (0.872 to 0.914); the best nonzero gravity is still
+  below no-gravity. Love and gravity interfere (S = -0.015 at gamma* =
+  0.005, more negative with gamma, flat across disorder), because gravity
+  helps the anchorless world (+0.035) and barely moves the blend (-0.008):
+  it substitutes for the anchor instead of adding to it. Cascades
+  propagate one step (mean size 2.056, 78% of eurekas pull at least one
+  neighbour) but do not grow with gravity (+0.008). The source guardrail
+  holds narrowly (stabilized D 0.9809 at gamma*, margin +0.0009, 4/10
+  seeds individually below the bar). v0.3.0 (measured 2026-12-08, 170
+  runs, 5/6 claims PASS) adds spooky projection (a eureka ALSO boosts
+  the antipode j+24 x1.5 for 20 ticks and switches on a global field,
+  all sites x1.1 for 20 ticks; multipliers stack, targeted site 1.65),
+  a hot world (sigma_w swept {0.05, 0.20, 0.40, 0.70, 1.10}, source
+  sigma fixed 0.20), and chains counted recursively with no cap (a site
+  joins if it fires within 20 ticks of any chain site it neighbours;
+  counted in the same measure window as P/W). Spooky beats local on P+W
+  at sigma_w 0.70 by +0.062 and adds nothing at 0.05 (+0.002): it is a
+  high-disorder tool, not a general drive increase. Chains are much
+  higher when hot (mean size 4.466 to 9.237, +4.771) and eurekas come
+  2.4x more often (rate 98 to 235 per 100 ticks), but chain size peaks
+  at intermediate heat (4.466 to 7.344 to 12.302 to 9.237): at the
+  hottest there are more eurekas but they chain shorter. The win-win box
+  breaks between sigma_w 0.40 and 0.70, not at the 1.10 melt point:
+  P = 0.327 at 0.70 (0/10 seeds reach 0.60) — the projection melts
+  before the membrane does. Classical toy only: D, P, W are
+  geometric overlaps, not consciousness or experience; "quantum projection"
+  is a metaphor; intention, empathy, love, gravity, spooky and hot are
+  named toy parameters, not measured human qualities; a eureka is a
+  threshold crossing, not a discovery; no claim about real minds, brains,
+  or living organisms.
+keywords:
+  - classical simulation
+  - phase oscillators
+  - projection
+  - preregistration
+  - self-observation
+repository-code: https://github.com/sparkainlp-x/projection-holographic-world

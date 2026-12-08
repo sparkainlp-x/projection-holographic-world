@@ -1,0 +1,362 @@
+# Copyright (c) 2026 Jean-Francois Brisson (Spark AI NLP)
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Tests for the projection-holographic-world toy. Stdlib only.
+
+Run: python3 tests_projection.py
+"""
+from projection import (cascade_sizes_from_events,
+                        chain_sizes_from_events, d_star_for,
+                        drive_multipliers, eureka_rate_in_window,
+                        run_projection, synergy)
+
+# Frozen v0.2.0 values (calibrator results_lever_data.json / reference).
+BOTH_VAR_7_02 = 0.0005219733257178144
+BOTH_MEAN_7_02 = 0.9316769138085436
+D_STAR_7_02 = 0.9311482621576725
+OBS_VAR_7_02 = 0.0005781820958933786
+# Frozen v0.1.0 values (results_projection_data.json, seed 7, main cond.).
+V010_P7 = 0.7308253922269918
+V010_W7 = 0.841957478658132
+# Frozen v0.2.0 values (results_projection_v0.2.0_data.json, seed 7,
+# cascade ON, gamma 0, main condition).
+V020_P7_CASC = 0.742710110077931
+V020_W7_CASC = 0.8282418247383567
+
+
+def test_reference_loads():
+    assert d_star_for(7, 0.2) == D_STAR_7_02
+    print("reference loads OK")
+
+
+def test_determinism():
+    for cond in ("none", "empathy", "blind", "overwrite", "unstab"):
+        a = run_projection(7, 0.20, 0.20, cond)
+        b = run_projection(7, 0.20, 0.20, cond)
+        assert a["p_series"] == b["p_series"], cond
+        assert a["w_series"] == b["w_series"], cond
+    print("determinism OK")
+
+
+def test_source_reproduces_calibrator():
+    """The source must reproduce the calibrator v0.2.0 BOTH run bit-for-bit
+    (same RNG streams, same dynamics): mean and var of D over the measure
+    window equal the frozen v0.2.0 values for seed 7, sigma 0.20.
+    Compared within 1e-12, not ==: Python 3.12's sum() uses compensated
+    (Neumaier) summation, so the last ulp differs on 3.11; the values
+    agree to 15 significant digits on both."""
+    r = run_projection(7, 0.20, 0.20, "empathy")
+    assert abs(r["d_src_mean"] - BOTH_MEAN_7_02) < 1e-12, r["d_src_mean"]
+    assert abs(r["d_src_var"] - BOTH_VAR_7_02) < 1e-12, r["d_src_var"]
+    print("source reproduces calibrator OK")
+
+
+def test_unstab_source_has_more_variance():
+    """The OBS source (loop off) must have more D variance than the SELF
+    source: the loop is what steadies it."""
+    s = run_projection(7, 0.20, 0.20, "empathy")
+    u = run_projection(7, 0.20, 0.20, "unstab")
+    assert abs(u["d_src_var"] - OBS_VAR_7_02) < 1e-12, u["d_src_var"]
+    assert u["d_src_var"] > s["d_src_var"]
+    print("unstab source has more variance OK")
+
+
+def test_baseline_world_is_itself():
+    """No projection: the world sits on its native pattern (W high) and
+    the intention is only at its geometric baseline P0 = cos(1.0) ~ 0.54."""
+    r = run_projection(7, 0.20, 0.05, "none")
+    assert r["W"] > 0.9, r["W"]
+    assert 0.45 < r["P"] < 0.65, r["P"]
+    print("baseline world is itself OK")
+
+
+def test_projection_moves_world_toward_intention():
+    """Empathy projection raises P above baseline and costs some W."""
+    base = run_projection(7, 0.20, 0.20, "none")
+    emp = run_projection(7, 0.20, 0.20, "empathy")
+    assert emp["P"] > base["P"] + 0.05, (emp["P"], base["P"])
+    assert emp["W"] < base["W"], (emp["W"], base["W"])
+    print("projection moves world toward intention OK")
+
+
+def test_blind_differs_from_empathy():
+    a = run_projection(7, 0.20, 0.20, "empathy")
+    b = run_projection(7, 0.20, 0.20, "blind")
+    assert a["p_series"] != b["p_series"]
+    assert a["w_series"] != b["w_series"]
+    print("blind differs from empathy OK")
+
+
+def test_overwrite_costs_world_integrity():
+    """Overwrite (anchor off) must cost W against blend at similar P."""
+    emp = run_projection(7, 0.20, 0.20, "empathy")
+    ow = run_projection(7, 0.20, 0.20, "overwrite", a_overwrite=0.01)
+    assert abs(ow["P"] - emp["P"]) < 0.05, (ow["P"], emp["P"])
+    assert ow["W"] < emp["W"] - 0.05, (ow["W"], emp["W"])
+    print("overwrite costs world integrity OK")
+
+
+def test_p_w_in_range():
+    for cond in ("none", "empathy", "blind", "overwrite", "unstab"):
+        r = run_projection(7, 0.40, 0.40, cond)
+        assert all(-1.0 <= x <= 1.0 for x in r["p_series"]), cond
+        assert all(-1.0 <= x <= 1.0 for x in r["w_series"]), cond
+    print("P/W in [-1, 1] OK")
+
+
+def test_empathy_drive_is_bounded():
+    """Empathy allocation keeps the mean drive at A: with A = 0 the world
+    must equal the no-projection baseline bit-for-bit."""
+    a = run_projection(7, 0.20, 0.20, "empathy", A=0.0)
+    b = run_projection(7, 0.20, 0.20, "none")
+    assert a["p_series"] == b["p_series"]
+    assert a["w_series"] == b["w_series"]
+    print("empathy drive bounded (A=0 reproduces baseline) OK")
+
+
+# --- v0.2.0: gravity / synergy / eureka cascade ---
+
+def test_gamma_zero_reproduces_v010():
+    """gamma = 0, cascade off must reproduce the frozen v0.1.0 empathy
+    P/W for seed 7 at the main condition (within 1e-12, never ==: the
+    3.12 sum() changes the last ulp on 3.11)."""
+    r = run_projection(7, 0.20, 0.20, "empathy")
+    assert abs(r["P"] - V010_P7) < 1e-12, r["P"]
+    assert abs(r["W"] - V010_W7) < 1e-12, r["W"]
+    print("gamma 0 reproduces v0.1.0 OK")
+
+
+def test_cascade_sizes_synthetic():
+    """Cascade counting on hand-made event lists (window 20, N = 48).
+    Seed (100, 5) pulls neighbours 4 and 6 (events at 105, 110) -> 3.
+    Seeds (105, 6), (110, 4), (130, 20) pull nobody -> 1 each.
+    Wraparound: seed (50, 0) pulls neighbour 47 -> 2."""
+    sizes = cascade_sizes_from_events([(100, 5), (105, 6), (110, 4),
+                                       (130, 20)])
+    assert sizes == [3, 1, 1, 1], sizes
+    assert cascade_sizes_from_events([(50, 0), (55, 47)]) == [2, 1]
+    assert cascade_sizes_from_events([(50, 0), (55, 1)]) == [2, 1]
+    assert cascade_sizes_from_events([]) == []
+    print("cascade sizes synthetic OK")
+
+
+def test_synergy_arithmetic():
+    """S = PW(gl) - PW(g) - PW(l) + PW(n): 1.6 - 1.5 - 1.59 + 1.51 = 0.02;
+    all-equal cells give S = 0; swapping both pairs flips the sign."""
+    assert abs(synergy(1.6, 1.5, 1.59, 1.51) - 0.02) < 1e-12
+    assert abs(synergy(1.5, 1.5, 1.5, 1.5)) < 1e-12
+    assert abs(synergy(1.5, 1.6, 1.51, 1.59) + 0.02) < 1e-12
+    print("synergy arithmetic OK")
+
+
+def test_gravity_determinism():
+    """Same gamma/cascade run twice gives identical series."""
+    a = run_projection(7, 0.20, 0.20, "empathy", gamma=0.01, cascade=True)
+    b = run_projection(7, 0.20, 0.20, "empathy", gamma=0.01, cascade=True)
+    assert a["p_series"] == b["p_series"]
+    assert a["w_series"] == b["w_series"]
+    assert a["cascade_sizes"] == b["cascade_sizes"]
+    print("gravity determinism OK")
+
+
+def test_gravity_pulls_source():
+    """Gravity pulls the source toward the world (chi = psi + 1.0), so the
+    source's mean D must fall when gamma goes 0 -> 0.02 (cascade off, to
+    isolate gravity)."""
+    r0 = run_projection(7, 0.20, 0.20, "empathy", gamma=0.0)
+    r2 = run_projection(7, 0.20, 0.20, "empathy", gamma=0.02)
+    assert r2["d_src_mean"] < r0["d_src_mean"], (r2["d_src_mean"],
+                                                 r0["d_src_mean"])
+    print("gravity pulls source OK")
+
+
+def test_cascade_boost_bounded():
+    """With A = 0 the cascade boost multiplies a zero drive, so the world
+    must still equal the no-projection baseline bit-for-bit."""
+    a = run_projection(7, 0.20, 0.20, "empathy", A=0.0, cascade=True)
+    b = run_projection(7, 0.20, 0.20, "none")
+    assert a["p_series"] == b["p_series"]
+    assert a["w_series"] == b["w_series"]
+    print("cascade boost bounded (A=0 reproduces baseline) OK")
+
+
+def test_cascade_changes_world():
+    """Cascades must actually fire and change the world (not dead code):
+    with cascade on, seed 7 sees eureka events and a different P series
+    than with cascade off."""
+    off = run_projection(7, 0.20, 0.20, "empathy", gamma=0.0, cascade=False)
+    on = run_projection(7, 0.20, 0.20, "empathy", gamma=0.0, cascade=True)
+    assert on["n_eurekas"] > 0, on["n_eurekas"]
+    assert on["p_series"] != off["p_series"]
+    assert on["cascade_mean"] is not None
+    print("cascade changes world OK")
+
+
+# --- v0.3.0: spooky projection / hot membrane / chained cascades ---
+
+def _naive_chain_sizes(events, window=20, n_sites=48):
+    """Reference implementation: BFS over EVENTS (not sites). From event
+    A, every event B on a neighbouring site with t_A < t_B <= t_A+window
+    is reachable. Size = distinct sites among reachable events. O(E^2)
+    per seed — only for small test lists."""
+    sizes = []
+    for i0, (t0, j0) in enumerate(events):
+        reached = {i0}
+        frontier = [i0]
+        while frontier:
+            nxt = []
+            for i in frontier:
+                (t, j) = events[i]
+                for k, (t2, j2) in enumerate(events):
+                    if (k not in reached
+                            and j2 in ((j - 1) % n_sites,
+                                       (j + 1) % n_sites)
+                            and t < t2 <= t + window):
+                        reached.add(k)
+                        nxt.append(k)
+            frontier = nxt
+        sizes.append(len({events[k][1] for k in reached}))
+    return sizes
+
+
+def test_chain_sizes_synthetic():
+    """Recursive chains on hand-made event lists (window 20, N = 48).
+    Linear 5->6->7->8->9 gives 5,4,3,2,1 (no cap at 3). Wraparound
+    46->47->0->1 gives 4,3,2,1. A neighbour at +21 does not join.
+    Branching seed pulls 2 neighbours, each pulls one more -> 5.
+    A re-fired site counts once."""
+    assert chain_sizes_from_events([(100, 5), (105, 6), (110, 7),
+                                    (115, 8), (120, 9)]) == [5, 4, 3, 2, 1]
+    assert chain_sizes_from_events([(100, 46), (105, 47), (110, 0),
+                                    (115, 1)]) == [4, 3, 2, 1]
+    assert chain_sizes_from_events([(100, 5), (121, 6)]) == [1, 1]
+    assert chain_sizes_from_events([(100, 10), (105, 9), (105, 11),
+                                    (110, 8), (110, 12)]) == [5, 2, 2, 1, 1]
+    assert chain_sizes_from_events([(100, 5), (105, 6), (110, 5),
+                                    (115, 7)]) == [3, 3, 1, 1]
+    assert chain_sizes_from_events([]) == []
+    print("chain sizes synthetic OK")
+
+
+def test_chain_dp_matches_naive_bfs():
+    """The bitmask DP must equal the naive event-BFS exactly, on random
+    small lists (fixed seed, N = 8 so wraparound is dense)."""
+    import random as _random
+    rng = _random.Random(123)
+    for _trial in range(5):
+        n = rng.randint(5, 25)
+        ticks = sorted(rng.sample(range(0, 200), n))
+        events = [(t, rng.randrange(8)) for t in ticks]
+        dp = chain_sizes_from_events(events, n_sites=8)
+        naive = _naive_chain_sizes(events, n_sites=8)
+        assert dp == naive, (events, dp, naive)
+    print("chain DP matches naive BFS OK")
+
+
+def test_drive_multipliers():
+    """Local: boosted 1.5, else 1.0. Spooky: boosted 1.5 x 1.1 = 1.65
+    while the field is active, other sites 1.1 while the field is
+    active, 1.0 otherwise."""
+    assert drive_multipliers([0, 25, 0], 0, 10, False) == [1.0, 1.5, 1.0]
+    got = drive_multipliers([0, 25, 0], 25, 10, True)
+    assert abs(got[0] - 1.1) < 1e-12 and abs(got[1] - 1.65) < 1e-12 \
+        and abs(got[2] - 1.1) < 1e-12, got
+    assert drive_multipliers([0, 0, 0], 25, 10, True) == [1.1, 1.1, 1.1]
+    assert drive_multipliers([0, 0, 0], 0, 10, True) == [1.0, 1.0, 1.0]
+    assert drive_multipliers([0, 25, 0], 0, 30, True) == [1.0, 1.0, 1.0]
+    print("drive multipliers OK")
+
+
+def test_eureka_rate():
+    """10 events in [1500, 1999] (500 ticks) = 2.0 per 100 ticks;
+    empty list = 0.0; window edges are inclusive."""
+    ev = [(1500 + 50 * i, i % 48) for i in range(10)]
+    assert abs(eureka_rate_in_window(ev, 1500, 1999) - 2.0) < 1e-12
+    assert eureka_rate_in_window([], 1500, 1999) == 0.0
+    assert abs(eureka_rate_in_window([(1500, 1), (1999, 2)], 1500, 1999)
+               - 0.4) < 1e-12
+    print("eureka rate OK")
+
+
+def test_v020_cascade_regression():
+    """gamma 0, cascade ON, spooky OFF must reproduce the frozen v0.2.0
+    empathy P/W for seed 7 at the main condition (within 1e-12, never
+    ==: the 3.12 sum() changes the last ulp on 3.11)."""
+    r = run_projection(7, 0.20, 0.20, "empathy", cascade=True)
+    assert abs(r["P"] - V020_P7_CASC) < 1e-12, r["P"]
+    assert abs(r["W"] - V020_W7_CASC) < 1e-12, r["W"]
+    print("v0.2.0 cascade regression OK")
+
+
+def test_spooky_differs_from_local():
+    """Spooky must change the world vs local at the same seed, and must
+    fire eurekas with chains."""
+    local = run_projection(7, 0.20, 0.20, "empathy", cascade=True)
+    spooky = run_projection(7, 0.20, 0.20, "empathy", cascade=True,
+                            spooky=True)
+    assert spooky["p_series"] != local["p_series"]
+    assert spooky["n_eurekas_window"] > 0
+    assert spooky["chain_mean"] is not None and spooky["chain_mean"] >= 1.0
+    print("spooky differs from local OK")
+
+
+def test_spooky_bounded_A0():
+    """With A = 0 the spooky boosts multiply a zero drive, so the world
+    must still equal the no-projection baseline bit-for-bit."""
+    a = run_projection(7, 0.20, 0.20, "empathy", A=0.0, cascade=True,
+                       spooky=True)
+    b = run_projection(7, 0.20, 0.20, "none")
+    assert a["p_series"] == b["p_series"]
+    assert a["w_series"] == b["w_series"]
+    print("spooky bounded (A=0 reproduces baseline) OK")
+
+
+def test_hot_determinism():
+    """Same spooky hot run twice gives identical series and chains."""
+    a = run_projection(7, 0.20, 1.10, "empathy", cascade=True, spooky=True)
+    b = run_projection(7, 0.20, 1.10, "empathy", cascade=True, spooky=True)
+    assert a["p_series"] == b["p_series"]
+    assert a["w_series"] == b["w_series"]
+    assert a["chain_sizes"] == b["chain_sizes"]
+    print("hot determinism OK")
+
+
+def test_chain_window_bounds():
+    """Chains are counted in the measure window: sizes within [1, 48],
+    chain_n counts seeds only, window events are a subset of all."""
+    r = run_projection(7, 0.20, 0.20, "empathy", cascade=True, spooky=True)
+    assert r["chain_mean"] is not None
+    assert all(1 <= s <= 48 for s in r["chain_sizes"]), r["chain_sizes"][:5]
+    assert r["chain_n"] == len(r["chain_sizes"])
+    assert r["n_eurekas_window"] <= r["n_eurekas"]
+    assert r["eureka_rate"] >= 0.0
+    print("chain window bounds OK")
+
+
+if __name__ == "__main__":
+    test_reference_loads()
+    test_determinism()
+    test_source_reproduces_calibrator()
+    test_unstab_source_has_more_variance()
+    test_baseline_world_is_itself()
+    test_projection_moves_world_toward_intention()
+    test_blind_differs_from_empathy()
+    test_overwrite_costs_world_integrity()
+    test_p_w_in_range()
+    test_empathy_drive_is_bounded()
+    test_gamma_zero_reproduces_v010()
+    test_cascade_sizes_synthetic()
+    test_synergy_arithmetic()
+    test_gravity_determinism()
+    test_gravity_pulls_source()
+    test_cascade_boost_bounded()
+    test_cascade_changes_world()
+    test_chain_sizes_synthetic()
+    test_chain_dp_matches_naive_bfs()
+    test_drive_multipliers()
+    test_eureka_rate()
+    test_v020_cascade_regression()
+    test_spooky_differs_from_local()
+    test_spooky_bounded_A0()
+    test_hot_determinism()
+    test_chain_window_bounds()
+    print("26/26 tests pass")

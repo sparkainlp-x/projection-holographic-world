@@ -1,0 +1,42 @@
+Reference loaded: 70 frozen D* values (v0.1.0 Phase 1).
+Regression gate 1 OK: source BOTH ratio 0.9159 == frozen v0.2.0 0.9158506620072608.
+Regression gate 2 OK: gamma 0, cascade off reproduces frozen v0.1.0 (seed 7 P=0.730825 W=0.841957).
+
+Operating gamma* = 0.005 (max P+W under empathy+blend, cascade ON).
+Projection v0.2.0 run done: 250 runs.
+
+P/W/P+W per gamma (empathy+blend, cascade ON, main condition):
+gamma | P | W | P+W | D_src | cascade mean | cascade n
+0.000 | 0.725 | 0.872 | 1.597 | 0.9394 | 2.060 | 12931
+0.005 | 0.710 | 0.886 | 1.596 | 0.9386 | 2.056 | 12653
+0.010 | 0.697 | 0.897 | 1.594 | 0.9332 | 2.053 | 12309
+0.020 | 0.675 | 0.914 | 1.589 | 0.9149 | 2.069 | 11659
+
+Synergy S per gamma (cascade ON, main condition):
+gamma 0.000: S = +0.000 (love+grav 1.597, grav-only 1.506, love-only 1.597, neither 1.506)
+gamma 0.005: S = -0.015 (love+grav 1.596, grav-only 1.520, love-only 1.597, neither 1.506)
+gamma 0.010: S = -0.028 (love+grav 1.594, grav-only 1.531, love-only 1.597, neither 1.506)
+gamma 0.020: S = -0.043 (love+grav 1.589, grav-only 1.541, love-only 1.597, neither 1.506)
+
+Synergy S per world disorder (gamma*, cascade ON):
+sigma_w 0.05: S = -0.009
+sigma_w 0.20: S = -0.015
+sigma_w 0.40: S = -0.009
+
+Cascade mean size per gamma (empathy+blend, cascade ON):
+gamma 0.000: 2.060 (n=12931)
+gamma 0.005: 2.056 (n=12653)
+gamma 0.010: 2.053 (n=12309)
+gamma 0.020: 2.069 (n=11659)
+
+G4: stabilized D at gamma* 0.005, sigma 0.00/0.05: 0.9809 (bar >= 0.98).
+
+Scoreboard (bars frozen in prereg_v0.2.0.md):
+G1 gravity raises P+W by >= 0.03: 1.596 - 1.597 = -0.001 -> FAIL
+G2 synergy S >= 0.03 at gamma* 0.005: -0.015 -> FAIL
+G3 mean cascade size >= 2.0 at gamma*: 2.056255461606919 (n=12653) -> PASS
+G4 stabilized D >= 0.98 at gamma*: 0.9809 -> PASS
+G5 cascade size grows with gravity by >= 0.5: 2.068652185984143 - 2.060241941194658 = 0.008410244789484711 -> FAIL
+G6 synergy largest at high disorder by >= 0.03: -0.009 - -0.009 = -0.000 -> FAIL
+
+Score: 2/6 claims PASS.

@@ -1,0 +1,39 @@
+Reference loaded: 70 frozen D* values (v0.1.0 Phase 1).
+Projection run done: 210 runs.
+
+Regression gate OK: source BOTH ratio 0.9159 == frozen v0.2.0 0.9158506620072608.
+
+Main condition (source sigma 0.20, world sigma 0.20, A = 0.02, 10-seed means):
+  none      P=0.517 W=0.943 P+W=1.460
+  empathy   P=0.704 W=0.890 P+W=1.594
+  blind     P=0.780 W=0.883 P+W=1.662
+  unstab    P=0.704
+  overwrite (drive 0.01, closest P) P=0.731 W=0.755 |P gap|=0.027
+
+P/W vs source sigma (empathy, world 0.20):
+sigma | P | W | P+W | D_src
+0.05 | 0.709 | 0.894 | 1.603 | 0.981
+0.10 | 0.708 | 0.893 | 1.601 | 0.973
+0.15 | 0.706 | 0.892 | 1.598 | 0.959
+0.20 | 0.704 | 0.890 | 1.594 | 0.939
+0.30 | 0.698 | 0.885 | 1.583 | 0.883
+0.40 | 0.690 | 0.877 | 1.567 | 0.801
+
+P+W vs world sigma (source 0.20):
+sigma_w | empathy | blind | none | advantage
+0.05 | 1.614 | 1.719 | 1.515 | -0.105
+0.20 | 1.594 | 1.662 | 1.460 | -0.068
+0.40 | 1.445 | 1.468 | 1.255 | -0.023
+
+var(P) stabilized 0.00269 vs unstabilized 0.00269.
+
+Scoreboard (bars frozen in prereg.md):
+C1 stabilized D >= 0.98 (sigma 0.00/0.05): 0.9822 -> PASS
+C2 P >= 0.70: 0.704 -> PASS
+C3 W >= 0.80: 0.890 -> PASS
+C4 empathy beats blind on P+W by >= 0.05: -0.068 -> FAIL
+C5 stabilized beats unstabilized on P by >= 0.10: -0.000 -> FAIL
+C6 blend beats overwrite on W by >= 0.10 at matched P: W gap +0.135 (P gap 0.027, matched=True) -> PASS
+C7 advantage rises with disorder by >= 0.05: -0.023 - -0.105 = +0.081 -> PASS
+
+Score: 5/7 claims PASS.

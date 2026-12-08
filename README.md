@@ -1,0 +1,186 @@
+# Copyright (c) 2026 Jean-Francois Brisson (Spark AI NLP)
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# Projection Holographic World — Stabilize, Then Project
+
+Observe → understand → control → stabilize → projection → our own
+projection holographic world, with love and intention and empathy.
+
+The self-observing calibrator (v0.2.0) proved the loop can hold a thought
+steady. This package tests the next step as a preregistered classical toy:
+after the loop stabilizes an internal state, can that state be PROJECTED
+into a world pattern — and can the projection carry the intention without
+erasing the world's own pattern?
+
+Two rings of 48 phase oscillators. The source ring holds the intended
+pattern psi and is stabilized by the calibrator loop (SELF-fine, gain 4.0,
+both levers). The world ring has its own native pattern chi = psi + 1.0 rad
+and its own noise. After the source transient, the source's stabilized
+phases are projected into the world as an extra drive. Five named toy
+parameters, in Jean's words:
+
+- **Intention** = the target pattern psi being projected (the "what").
+- **Empathy** = state-dependent coupling: the projector listens first.
+  Coupling at world site j is proportional to the world's local disorder
+  there — project harder where the world is disordered, gently where it
+  is already ordered. Same total drive budget as the blind control;
+  empathy reallocates it, it does not add drive.
+- **Love** = preservation by blending: the projection drive is added on
+  top of the world's own anchor toward chi, so the world's pattern
+  survives. The opposite is overwrite: the anchor is switched off.
+- **Gravity** = bidirectional attraction: the world pulls the source back
+  with gamma * sin(phi − theta) during the projection window, so source
+  and world attract each other. A coupling term, not physical gravity.
+- **Eureka cascade** = a local breakthrough that triggers its neighbours:
+  when a world site's local fidelity cos(phi − psi) crosses 0.9 upward,
+  its neighbours' drive is boosted x1.5 for 20 ticks. In v0.3.0 chains
+  are counted recursively (no cap): a site joins a chain if it fires
+  within 20 ticks of any chain site it neighbours.
+- **Spooky** = nonlocal action at a distance: a eureka ALSO boosts the
+  antipode (j+24 mod 48) x1.5 for 20 ticks and switches on a global
+  field (all sites x1.1) for 20 ticks. Multipliers stack (targeted site
+  while the field is active: 1.65). A coupling rule, not entanglement.
+- **Hot** = the world heated: world noise sigma_w swept up to the melt
+  point 1.10 (source sigma stays 0.20). Phase noise, not temperature.
+
+## Headline result (v0.3.0, measured 2026-12-08, 5/6 claims PASS)
+
+- **Spooky helps where the world is hot** (H1 PASS): at sigma_w 0.70,
+  spooky beats local on P+W by +0.062 (0.717 vs 0.654) — and adds
+  nothing at sigma_w 0.05 (+0.002, H5 PASS), so the null holds: spooky
+  is a high-disorder tool, not a general drive increase. But it lifts a
+  broken box; at 1.10 spooky is slightly worse than local (0.115 vs
+  0.128), because past the melt the global field feeds noise.
+- **Cascades are much higher when hot** (H2 PASS): mean chain size more
+  than doubles, 4.466 → 9.237 (+4.771), and eurekas come 2.4x more
+  often (H4 PASS, rate 98 → 235 per 100 ticks).
+- **Chains peak at intermediate heat** (H6 PASS): 4.466 → 7.344 →
+  12.302 → 9.237 across sigma_w 0.20 → 0.40 → 0.70 → 1.10. At the
+  hottest there are more eurekas but they chain shorter — noise
+  crossings do not cohere. The one-step cascade mean shows the same peak
+  (2.05 → 2.23 → 2.44 → 2.32).
+- **The projection melts before the membrane does** (H3 FAIL): P =
+  0.327 at sigma_w 0.70 (0/10 seeds reach 0.60), while the membrane's
+  fidelity melt sits at 1.10. W collapses first (0.812 → 0.390), so the
+  projection has nothing to hold onto. The cliff sits between 0.40 and
+  0.70 — a finer sweep, and the coherence-gated projection (v0.4.0),
+  are the next questions.
+
+## Headline result (v0.2.0, measured 2026-12-08, 2/6 claims PASS)
+
+- **Gravity does not add joint order** (G1 FAIL): P+W is flat across the
+  gamma grid (1.597 → 1.589) while P falls (0.725 → 0.675) and W rises
+  (0.872 → 0.914). Gravity is a compromise dial — it trades intention
+  for world comfort almost 1:1. The best nonzero gravity (gamma* = 0.005)
+  is still 0.001 below no-gravity.
+- **Love and gravity interfere** (G2 FAIL): synergy S = −0.015 at gamma*,
+  more negative with gamma (0.000 → −0.043). Gravity helps the anchorless
+  world (+0.035) and barely moves the blend (−0.008), so it substitutes
+  for the anchor instead of adding to it. S is flat across disorder, so
+  G6 fails exactly (−0.000).
+- **Cascades propagate, one step** (G3 PASS): mean cascade size 2.056
+  (78% of eurekas pull at least one neighbour), but flat in gamma, so G5
+  fails (+0.008). The factor caps at 3 by construction — only immediate
+  neighbours are counted.
+- **The guardrail holds, narrowly** (G4 PASS): stabilized D 0.9809 at
+  gamma*, margin +0.0009, with 4/10 seeds individually below the bar.
+  Gravity drags D even with no noise.
+
+## Headline result (v0.1.0, measured 2026-12-08, 5/7 claims PASS)
+
+- The win-win box is **real**: empathy+blend carries the intention
+  (P = 0.704, baseline 0.517) while the world keeps 0.890 of its own
+  pattern (baseline 0.943). Projection without erasure is mathematically
+  possible inside this toy.
+- **Love matters** (C6 PASS): at matched fidelity, blending beats
+  overwriting on world integrity by 0.135 (W 0.890 vs 0.755).
+- **Empathy helps most where the world is most disordered** (C7 PASS):
+  its advantage over blind rises monotonically with disorder
+  (−0.105 → −0.068 → −0.023). The L6 shape holds for the projector.
+- **But empathy loses the sum** (C4 FAIL): blind beats empathy on P+W by
+  0.068 at the main condition. The cheap P is on the ordered sites — a
+  uniform drive converts W to P nearly for free there — while empathy
+  spends its budget on sites far from psi in random directions.
+- **And stabilize-first changes nothing** (C5 FAIL, exactly): stabilized
+  vs unstabilized source project identically, P 0.704 vs 0.704, gap
+  −0.000, seed by seed. The loop holds mean D at D*; it reduces variance,
+  it does not raise mean clarity — and a time-averaged projection inherits
+  the mean. Even var(P) is identical (0.00269 vs 0.00269).
+
+Reading: projection works, love works, and the listening lever follows the
+disorder gradient — but two intuitions were wrong. Empathy is a
+high-disorder tool, not a general maximizer; and "stabilize, then project"
+is the wrong order for a projection that transfers the mean. Gravity did
+not rescue either: it trades P for W and substitutes for the anchor.
+Spooky extends the usable band into the heat without moving the cliff:
+the projection melts near sigma_w 0.5, well below the membrane's 1.10.
+The next experiment is still a coherence-gated projection: broadcast only
+while the source is steady, so the world receives the intention in clear
+bursts rather than as a time average — v0.4.0, with a finer 0.40–0.70
+sweep to pin the cliff first.
+
+## How to run
+
+```sh
+python3 tests_projection.py   # 26/26 tests (stdlib only)
+python3 run_projection.py     # v0.1.0: 210 runs, ~45 s; judges C1-C7
+python3 run_projection_v0.2.0.py  # v0.2.0: 250 runs, ~77 s; judges G1-G6
+python3 run_projection_v0.3.0.py  # v0.3.0: 170 runs, ~45 s; judges H1-H6
+```
+
+`run_projection.py` aborts before judging if the regression gate fails:
+the source BOTH mean var ratio must reproduce the frozen v0.2.0 value
+0.9158506620072608. `run_projection_v0.2.0.py` adds a second gate: gamma 0
+with cascades off must reproduce the frozen v0.1.0 empathy P/W for seed 7.
+`run_projection_v0.3.0.py` adds a third gate: gamma 0, cascade ON, spooky
+OFF must reproduce the frozen v0.2.0 empathy P/W for seed 7.
+Targets D* come from `frozen_reference.json`, the frozen v0.1.0 Phase 1
+reference, never re-measured.
+
+## Limits
+
+Classical toy only. D, P, W are geometric overlaps, not consciousness or
+experience. "Quantum projection" is a metaphor for a classical drive from
+one ring to another. "Intention", "empathy", "love" are named toy
+parameters (a target pattern, a state-dependent coupling, a blending
+rule), not measured human qualities. "Gravity" is a coupling term
+(gamma * sin(phi − theta)) between two rings of oscillators, not physical
+gravity. A eureka is a threshold crossing (local cos >= 0.9), not a
+discovery; a cascade is neighbour threshold crossings inside 20 ticks,
+not a chain of insights; a chain is threshold crossings linked through
+ring neighbours within 20 ticks, not a chain of insights. "Spooky" is
+nonlocal coupling in the toy (an antipode boost plus a global field),
+not quantum entanglement. "Hot" is phase noise sigma_w, not physical
+temperature. "World" is a second ring of oscillators, not a
+place. No claim about real minds, brains, or living organisms.
+
+## Files
+
+- `prereg.md` — frozen v0.1.0 claims and bars (before measurement).
+- `prereg_v0.2.0.md` — frozen v0.2.0 claims and bars (before measurement).
+- `prereg_v0.3.0.md` — frozen v0.3.0 claims and bars (before measurement).
+- `projection.py` — source + world simulator (source bit-identical to
+  calibrator v0.2.0 at gamma 0, cascades off).
+- `run_projection.py` — v0.1.0 runner + judge, with the regression gate.
+- `run_projection_v0.2.0.py` — v0.2.0 runner + judge, with both gates.
+- `run_projection_v0.3.0.py` — v0.3.0 runner + judge, with all three gates.
+- `tests_projection.py` — 26/26 tests.
+- `frozen_reference.json` — frozen v0.1.0 Phase 1 D* values.
+- `results_projection.md` — v0.1.0 measured results and reading (5/7).
+- `results_projection_data.json` — v0.1.0 per-run summaries (210 runs).
+- `results_projection_raw.txt` — console output of the v0.1.0 run.
+- `results_projection_v0.2.0.md` — v0.2.0 measured results and reading
+  (2/6).
+- `results_projection_v0.2.0_data.json` — v0.2.0 per-run summaries
+  (250 runs).
+- `results_projection_v0.2.0_raw.txt` — console output of the v0.2.0 run.
+- `results_projection_v0.3.0.md` — v0.3.0 measured results and reading
+  (5/6).
+- `results_projection_v0.3.0_data.json` — v0.3.0 per-run summaries
+  (170 runs).
+- `results_projection_v0.3.0_raw.txt` — console output of the v0.3.0 run.
+
+Built on: [self-observing-calibrator](https://github.com/sparkainlp-x/self-observing-calibrator)
+(v0.2.0) and [consciousness-waves-membrane](https://github.com/sparkainlp-x/consciousness-waves-membrane)
+(v0.4.0) — the membrane is the "world" side; this package projects into a
+ring world first, before the structured membrane world.
