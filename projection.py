@@ -42,7 +42,32 @@ v0.8.0 adds (see prereg_v0.8.0.md):
              sin(th[i] - ph[i])); Arm F is the blind condition
              (uniform betas = A) under the spooky-cascade machinery.
 
-v0.7.0 adds (see prereg_v0.7.0.md):
+v0.9.0 adds (see prereg_v0.9.0.md):
+  hybrid   - feed-forward with the empathy shape restored on the
+             cascade boosts ONLY: the base drive stays uniform
+             (betas = A, as in Arm F), but a eureka's targeted boosts
+             (neighbours j+/-1, antipode j+24) are weighted by the
+             target site's LIVE disorder: the targeted multiplier at
+             a boosted site i is 1 + 0.5 * q_i, where q_i = s_i /
+             mean(s over the sites boosted at that tick) and s_i is
+             the empathy shape w_i / mw at that tick. The mean
+             targeted multiplier over boosted sites is therefore
+             exactly 1.5 at every tick — the same as F; only the
+             distribution across boosted sites differs. The global
+             field x1.1 stays uniform. boost_weights is a pure
+             function (no RNG); boost_override freezes every q_i to
+             a constant — 1.0 reproduces F exactly (gate 11).
+
+v0.11.0 adds (see prereg_v0.11.0.md):
+  steeper  - a steeper disorder weight on the cascade boosts than the
+             linear empathy shape, at the full A = 0.02: the boost
+             weight is q_i = s_i^p / mean(s^p over the sites boosted
+             at that tick), with p a frozen exponent per arm (1 = H,
+             2 = H2, 3 = H3). The mean of q over the boosted set is
+             exactly 1.0 for every p, so the mean targeted multiplier
+             stays exactly 1.5 — the comparison is shape-only. The
+             exponent is a pure parameter of boost_weights (no RNG);
+             boost_power = 1.0 reproduces H exactly.
   modulation - continuous amplitude modulation by D: NO gate. The
              final per-site drive is scaled continuously by the
              source's current clarity — M1: drive ∝ D / mean_D[seed]
@@ -203,7 +228,51 @@ def cascade_sizes_from_events(events, window=CASCADE_WINDOW, n_sites=N):
     return sizes
 
 
-def drive_multipliers(boost_until, spooky_until, t, spooky):
+def boost_weights(shape, boost_until, t, boost_override=None,
+                  boost_power=1.0):
+    """Normalized disorder weights q_i for the cascade boosts at tick t
+    (v0.9.0 hybrid; v0.11.0 steeper exponents). Pure function, no RNG.
+
+    For each site boosted at tick t (t < boost_until[i]), q_i =
+    shape[i]^p / mean(shape^p over the boosted sites), where p is
+    boost_power (1.0 = the linear empathy shape, 2.0 = quadratic,
+    3.0 = cubic); sites not boosted get q_i = 1.0 (unused — their
+    targeted multiplier is 1.0, not 1 + 0.5 * q_i). The mean of q_i
+    over the boosted set is exactly 1.0 for every p, so the mean
+    targeted multiplier 1 + 0.5 * q_i over boosted sites is exactly
+    1.5 — the same as F; only the distribution differs. If the mean
+    shape^p over the boosted set is <= 1e-12 (all boosted sites
+    perfectly ordered) or shape is None, every q_i = 1.0 (uniform
+    boost, i.e. F). boost_override (a float) replaces every q_i —
+    regression gate 11 runs the hybrid with override 1.0, which is
+    exactly F. boost_power <= 0 raises ValueError. With
+    boost_power == 1.0 the shape is used as-is, so the linear arm
+    reproduces v0.9.0 H bit-for-bit (regression gate 13)."""
+    if boost_power <= 0.0:
+        raise ValueError(f"boost_power must be positive, got "
+                         f"{boost_power!r}")
+    n = len(boost_until)
+    boosted = [i for i in range(n) if t < boost_until[i]]
+    if not boosted:
+        return [1.0] * n
+    if boost_override is not None:
+        return [float(boost_override)] * n
+    if shape is None:
+        return [1.0] * n
+    if boost_power == 1.0:
+        powered = shape
+    else:
+        powered = [s ** boost_power for s in shape]
+    ms = sum(powered[i] for i in boosted) / len(boosted)
+    if ms <= 1e-12:
+        return [1.0] * n
+    return [powered[i] / ms if t < boost_until[i] else 1.0
+            for i in range(n)]
+
+
+def drive_multipliers(boost_until, spooky_until, t, spooky, shape=None,
+                      boost_mode=None, boost_override=None,
+                      boost_power=1.0):
     """Per-site drive multipliers for this tick. Pure function, no RNG.
 
     Local (spooky=False): 1.5 on sites boosted by a recent eureka, 1.0
@@ -212,13 +281,30 @@ def drive_multipliers(boost_until, spooky_until, t, spooky):
     field is active, any other site gets 1.1 while the field is active,
     1.0 otherwise. Multipliers stack multiplicatively
     (prereg_v0.3.0.md). The field is active while t < spooky_until; a
-    site is boosted while t < boost_until[i]."""
+    site is boosted while t < boost_until[i].
+    v0.9.0 hybrid (boost_mode="empathy"): the targeted multiplier at a
+    boosted site i is 1 + 0.5 * q_i, where q_i comes from
+    boost_weights (the site's live empathy shape, normalized over the
+    boosted set at this tick) — mean 1.5 over boosted sites, exactly
+    as in F. The global field stays uniform (x1.1). boost_override
+    replaces every q_i (1.0 reproduces F exactly). Unknown boost_mode
+    raises ValueError. v0.11.0: boost_power is the exponent of the
+    boost weight (1.0 linear, 2.0 quadratic, 3.0 cubic); it only
+    applies with boost_mode="empathy" and is passed through to
+    boost_weights unchanged."""
     field = spooky and t < spooky_until
+    if boost_mode is None:
+        qs = None
+    elif boost_mode == "empathy":
+        qs = boost_weights(shape, boost_until, t, boost_override,
+                           boost_power)
+    else:
+        raise ValueError(f"unknown boost_mode {boost_mode!r}")
     mults = []
     for i in range(len(boost_until)):
         m = 1.0
         if t < boost_until[i]:
-            m *= CASCADE_BOOST
+            m *= 1.0 + 0.5 * (qs[i] if qs is not None else 1.0)
         if field:
             m *= SPOOKY_FIELD
         mults.append(m)
@@ -322,7 +408,8 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
                    spooky=False, gated=False, gate_k=GATE_K,
                    gate_var=None, gate_mode="variance", d_gate=None,
                    gate_scale=1.0, mod_mode=None, mod_calib=None,
-                   mod_override=None):
+                   mod_override=None, boost_mode=None,
+                   boost_override=None, boost_power=1.0):
     """One projection run. Returns P/W means and variances over the measure
     window, the source D mean/var over the calibrator measure window
     (ticks >= TRANSIENT), the P/W series, and (v0.2.0/v0.3.0) cascade
@@ -376,6 +463,24 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
     The modulation consumes no RNG. Diagnostics: mean weight, mean
     weight above/below the calibration median, their ratio (realized
     contrast), and min/max weight over the projection window.
+    boost_mode (v0.9.0): empathy-weighted cascade boosts — the hybrid
+    arm H. "empathy": the targeted multiplier at a boosted site i is
+    1 + 0.5 * q_i, where q_i comes from boost_weights (the site's
+    live empathy shape, normalized over the boosted set at this
+    tick); the global field stays uniform x1.1. The base drive is
+    untouched (H runs condition "blind", uniform betas = A). The
+    boost weighting consumes no RNG. boost_override (a float)
+    replaces every q_i — regression gate 11 runs the hybrid with
+    override 1.0, which reproduces Arm F exactly. Diagnostics: mean
+    targeted multiplier over boosted sites (1.5 by construction),
+    and min/max q over boosted sites (the realized contrast).
+    boost_power (v0.11.0): the exponent of the boost weight —
+    1.0 linear (H), 2.0 quadratic (H2), 3.0 cubic (H3). It only
+    applies with boost_mode="empathy"; a non-1.0 power without
+    boost_mode raises ValueError, as does a non-positive power.
+    boost_mode has no effect without cascade=True (with no boosts
+    there is nothing to weight); boost_override requires
+    boost_mode="empathy".
     """
     ref = load_reference()
     if gated and gate_mode == "variance" and gate_var is None:
@@ -388,6 +493,16 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
         raise ValueError(f"unknown mod_mode {mod_mode!r}")
     if mod_mode is not None and mod_calib is None and mod_override is None:
         raise ValueError("mod_mode requires mod_calib (or mod_override)")
+    if boost_mode is not None and boost_mode != "empathy":
+        raise ValueError(f"unknown boost_mode {boost_mode!r}")
+    if boost_override is not None and boost_mode != "empathy":
+        raise ValueError("boost_override requires boost_mode='empathy'")
+    if boost_power != 1.0 and boost_mode != "empathy":
+        raise ValueError("boost_power != 1.0 requires "
+                         "boost_mode='empathy'")
+    if boost_power <= 0.0:
+        raise ValueError(f"boost_power must be positive, got "
+                         f"{boost_power!r}")
     rng = random.Random(seed * 1000 + 7)
     obs_rng = random.Random(seed * 1000 + 99)
     wrng = random.Random(seed * 1000 + 777)
@@ -419,6 +534,7 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
     var_off_n = 0
     mod_weights = []  # (weight, D) per projection tick (v0.7.0)
     mod_ds = []       # D at the same ticks, for the hi/lo split
+    boost_qs = []  # q over boosted sites, per projection tick (v0.9.0)
     events = []  # (tick, site) eureka events, time-ordered
     boost_until = [0] * N  # site j is boosted while t < boost_until[j]
     spooky_until = 0  # global field active while t < spooky_until
@@ -451,8 +567,20 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
             kp_w = 0.0 if condition == "overwrite" else KP
             if cascade:
                 mults = drive_multipliers(boost_until, spooky_until, t,
-                                          spooky)
+                                          spooky, shape=shape,
+                                          boost_mode=boost_mode,
+                                          boost_override=boost_override,
+                                          boost_power=boost_power)
                 betas = [b * m for b, m in zip(betas, mults)]
+                if boost_mode == "empathy":
+                    # boost diagnostics (v0.9.0): q over boosted sites
+                    # at this tick — the realized contrast, and the
+                    # mean targeted multiplier (1.5 by construction).
+                    qs = boost_weights(shape, boost_until, t,
+                                       boost_override, boost_power)
+                    for i in range(N):
+                        if t < boost_until[i]:
+                            boost_qs.append(qs[i])
             if gated:
                 # gate (v0.4.0 variance / v0.5.0 D-level): drive ON only
                 # while gate_decision is true; when ON the final
@@ -593,6 +721,16 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
         mod_diag = {"mod_mean_weight": None, "mod_weight_hi": None,
                     "mod_weight_lo": None, "mod_contrast": None,
                     "mod_weight_min": None, "mod_weight_max": None}
+    # --- boost diagnostics (v0.9.0) ---
+    if boost_qs:
+        bq_mean = sum(boost_qs) / len(boost_qs)
+        boost_diag = {"boost_mean_q": bq_mean,
+                      "boost_q_min": min(boost_qs),
+                      "boost_q_max": max(boost_qs),
+                      "boost_mean_mult": 1.0 + 0.5 * bq_mean}
+    else:
+        boost_diag = {"boost_mean_q": None, "boost_q_min": None,
+                      "boost_q_max": None, "boost_mean_mult": None}
     out = {"P": mp, "W": mw_, "P+W": mp + mw_, "varP": vp, "varW": vw,
             "L": ml, "l_series": l_series,
             "d_src_mean": md, "d_src_var": vd,
@@ -614,6 +752,7 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
             "eureka_rate": rate,
             "n_eurekas_window": len(win_events)}
     out.update(mod_diag)
+    out.update(boost_diag)
     return out
 
 

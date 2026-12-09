@@ -72,6 +72,108 @@ parameters, in Jean's words:
   anything. A phase-locked broadcast is not attention or awareness,
   not a radio broadcast, and not a claim that the world "listens"
   to anything.
+- **Hybrid** = feed-forward with the empathy shape restored on the
+  cascade boosts only (v0.9.0): the base drive stays uniform (betas
+  = A, as in F), but a eureka's targeted boosts (neighbours j±1,
+  antipode j+24) are weighted by the target site's LIVE disorder:
+  the targeted multiplier at a boosted site i is 1 + 0.5 * q_i,
+  q_i = s_i / mean(s over the sites boosted at that tick), so the
+  mean targeted multiplier over boosted sites is exactly 1.5 at
+  every tick — the same as F; only the distribution differs. The
+  global field x1.1 stays uniform. A boost weight is not attention
+  or awareness.
+- **Smaller uniform drive** = the same hybrid at a smaller drive
+  amplitude A (v0.10.0): H15 at A = 0.015 and H10 at A = 0.010,
+  against H at A = 0.02. Only A changes — the base drive and the
+  boosts scale together, the boost normalization is A-free, and the
+  mean targeted multiplier stays exactly 1.5 at every A. A is a toy
+  parameter, not a physical quantity.
+- **Steeper disorder weight** = the same hybrid with the boost
+  weight raised to a steeper exponent than the linear empathy shape
+  (v0.11.0): q_i = s_i^p / mean(s^p over the sites boosted at that
+  tick), p = 2 (H2, quadratic) or p = 3 (H3, cubic), at the full
+  A = 0.02. The mean of q over the boosted set is exactly 1.0 for
+  every p, so the mean targeted multiplier stays exactly 1.5 — the
+  comparison is shape-only. The exponent is a drive-allocation
+  shape, not attention or awareness.
+
+## Headline result (v0.11.0, measured 2026-12-08, 3/6 claims PASS)
+
+- **The shape buys W at a small P cost — half the bar** (U1 PASS,
+  U3 FAIL, U6 PASS): H2 beats ungated on P at 0.50 by +0.061
+  (0.645 vs 0.584, 10/10 seeds positive) and buys W +0.025 against
+  frozen H (0.722 vs 0.697, 10/10 seeds positive, largest on seed
+  31, +0.072) for a P cost of only 0.008 against H — |H2 P − frozen
+  H P| = 0.008, inside the 0.01 bar. H3 buys more W (+0.035) for
+  more P (−0.014). The exchange rate falls with the exponent: 3.3 W
+  per P for the first step, 1.5 for the second.
+- **The sum rises but not enough, and the band misses by 0.005**
+  (U2 FAIL, U4 FAIL): H2's P+W at 0.50 is 1.367 vs 1.345 (+0.022,
+  bar +0.03) and the best steeper P is 0.645 (bar 0.65). H3's sum
+  (1.370) is the best joint order the arc has measured at the main
+  condition — ahead of H (1.349) and ungated (1.345) — and still
+  fails the frozen bar. The cliff still moves right (U5 PASS, H2
+  0.535 vs ungated 0.478, +0.057), but H2's cliff sits left of H's
+  (0.550): the shape gives back 0.015 of H's cliff move.
+- **The shape helps most where the world is hottest**: at 0.65 and
+  0.70 the steeper arms beat H on BOTH P and W (at 0.70, H2 − H is
+  +0.023 on P and +0.054 on W), the opposite pattern to the gates.
+  The decision rule fires the second branch: the shape does not fix
+  the sum either, and the next candidate is slowing the world
+  (a smaller world dt) — v0.12.0, not built here.
+
+## Headline result (v0.10.0, measured 2026-12-08, 0/6 claims PASS)
+
+- **The amplitude lever is dead** (T1 FAIL, T2 FAIL, T4 FAIL): H15
+  keeps only +0.026 of the P gain at 0.50 (0.610 vs 0.584) and H10
+  loses to ungated on P at every sigma_w (0.520 vs 0.584 at 0.50).
+  The P loss accelerates: the first 0.005 of A costs −0.042 P, the
+  second −0.090. The joint order never improves — H15 never beats H
+  on P+W at any grid point, and H10's P+W at 0.50 is 1.171 vs 1.345.
+- **W does not yield to amplitude at the cliff — it falls the wrong
+  way** (T3 FAIL by 0.000, T6 FAIL inverted): H15's W at 0.50 is
+  0.697 vs frozen H's 0.697 (gap −0.000), and H10's is 0.651. The
+  W-vs-A slope flips with heat: smaller A costs less W at low heat
+  (+0.033 at 0.20) and more W at and above the cliff (−0.035 at
+  0.55) — the same sign flip the gates showed in v0.4.0/v0.5.0, now
+  for amplitude. The main condition sits exactly on the flip.
+- **The weak seeds collapse when A falls**: H10's P loss is
+  concentrated on seeds 42 (−0.222) and 31 (−0.212), and its W loss
+  on seed 42 (−0.281 vs H15). H10's cliff moves the wrong way
+  (0.430 vs ungated 0.478). The lock follows P down (H10's lock gap
+  −0.066 at 0.50, the first arm to lock worse than ungated), and the
+  per-seed ΔL–ΔP correlation survives the sign flip (r = 0.97).
+  The decision rule fires the third branch: the P gain needs the
+  full A = 0.02, and the next candidate is a steeper disorder weight
+  on the boosts at full A — v0.11.0, not built here.
+
+## Headline result (v0.9.0, measured 2026-12-08, 4/6 claims PASS)
+
+- **The hybrid keeps the P win and recovers half the W bill** (S1
+  PASS, S3 PASS, S4 PASS, S5 PASS): H beats ungated on P at 0.50
+  by +0.069 (0.652 vs 0.584), holds the 0.65 band (0.652, margin
+  +0.002) and the cliff (+0.072, 0.550 vs 0.478), and recovers W by
+  +0.074 against F (0.697 vs 0.623) — 53% of F's −0.139 W bill —
+  for a P cost of only 0.007 against F. All 10 seeds gain P over
+  ungated (the first arm with no losing seed), and seed 31 — the
+  only seed F lost — gains +0.046. The per-seed lock gap and
+  per-seed P gain correlate at r = 0.92, the highest in the arc.
+- **The joint order ties ungated** (S2 FAIL): H's P+W at 0.50 is
+  1.349 vs 1.345 (+0.004) — the P gain (+0.069) is almost exactly
+  cancelled by the remaining W loss (−0.065). H beats F on the sum
+  by +0.068 and at 6/8 grid points, but the sum against ungated
+  does not rise. The decision rule fires the middle branch: the
+  remaining W bill is structural to the uniform drive, and the next
+  candidate is the smaller uniform drive (A < 0.02) — v0.10.0, not
+  built here.
+- **The mechanism it was built on does not fire** (S6 FAIL): the
+  eureka rate falls by only 1.0% at 0.50 (236.76 vs 239.26) and
+  rises at high heat. The W recovery comes from redistribution,
+  not throttling: the boosts still fire just as often, but ordered
+  sites are spared (q ≈ 0) while disordered sites absorb up to ~7x
+  amplitude (q up to 11.9). The rate is set by the uniform base,
+  not by the boosts — and any future tuning of the boost shape
+  must be judged on W, not on the rate.
 
 ## Headline result (v0.8.0, measured 2026-12-08, 3/6 claims PASS)
 
@@ -104,7 +206,7 @@ parameters, in Jean's words:
   weights were the problem. The next question is whether the P win
   can be kept while paying less W — feed-forward with the empathy
   shape restored on the cascade boosts only — and it is v0.9.0,
-  not built here.
+  measured in the section above.
 
 ## Headline result (v0.7.0, measured 2026-12-08, 0/6 claims PASS)
 
@@ -295,13 +397,16 @@ on P at 0.50 by +0.075 (0.659 vs 0.584), moves the cliff right by
 per-seed P gain (r = 0.89) — but the win is bought with W (−0.139 at
 0.50), so the joint order falls. The sharp next experiment is
 feed-forward with the empathy shape restored on the cascade boosts
-only, to keep the P win while paying less W. That is v0.9.0, not
-built here.
+only, to keep the P win while paying less W. That is v0.9.0,
+measured in the section above: it keeps the P win (+0.069), holds
+the band and the cliff, recovers 53% of the W bill (+0.074), and
+ties ungated on the joint order (+0.004) — while the rate mechanism
+it was built on does not fire.
 
 ## How to run
 
 ```sh
-python3 tests_projection.py   # 63/63 tests (stdlib only)
+python3 tests_projection.py   # 73/73 tests (stdlib only)
 python3 run_projection.py     # v0.1.0: 210 runs, ~45 s; judges C1-C7
 python3 run_projection_v0.2.0.py  # v0.2.0: 250 runs, ~77 s; judges G1-G6
 python3 run_projection_v0.3.0.py  # v0.3.0: 170 runs, ~45 s; judges H1-H6
@@ -310,6 +415,9 @@ python3 run_projection_v0.5.0.py  # v0.5.0: 471 runs, ~3m10 s; judges M1-M6
 python3 run_projection_v0.6.0.py  # v0.6.0: 322 runs, ~2m07 s; judges N1-N6
 python3 run_projection_v0.7.0.py  # v0.7.0: 322 runs, ~2m20 s; judges O1-O6
 python3 run_projection_v0.8.0.py  # v0.8.0: 252 runs, ~1m41 s; judges Q1-Q6
+python3 run_projection_v0.9.0.py  # v0.9.0: 342 runs, ~2m17 s; judges S1-S6
+python3 run_projection_v0.10.0.py  # v0.10.0: 522 runs, ~3m36 s; judges T1-T6
+python3 run_projection_v0.11.0.py  # v0.11.0: 522 runs, ~3m44 s; judges U1-U6
 ```
 
 `run_projection.py` aborts before judging if the regression gate fails:
@@ -340,6 +448,22 @@ any F distinct from U, because the ungated drive already references
 theta_j; the prereg defines the equivalent gate and why it is
 equivalent (F differs from U only in the allocation shape, and the
 cascade/spooky multipliers are condition-independent).
+`run_projection_v0.9.0.py` adds an eleventh gate: the hybrid arm H
+with its boost weights frozen uniform (boost_override = 1.0)
+reproduces the frozen v0.8.0 Arm F values — the 10-seed mean and
+seed-7 P/W at sigma_w 0.50. It also checks the re-measured F arm
+against the same frozen values (gate 6c).
+`run_projection_v0.10.0.py` adds a twelfth gate: each smaller-A arm
+with A restored to 0.02 reproduces the frozen v0.9.0 hybrid values —
+the 10-seed mean and seed-7 P/W at sigma_w 0.50 — proving the H15/H10
+code path is H with only the amplitude changed.
+`run_projection_v0.11.0.py` adds a thirteenth gate: each steeper arm
+with its exponent set to 1.0 (linear) reproduces the frozen v0.9.0
+hybrid values — the 10-seed mean and seed-7 P/W at sigma_w 0.50 —
+proving the H2/H3 code path is H with only the exponent changed.
+Gate 12 in v0.11.0 checks the re-measured H arm against the same
+frozen values (v0.11.0 has no smaller-A arms, so the A-restoration
+form is retired with them).
 Targets D* come from `frozen_reference.json`, the frozen v0.1.0 Phase 1
 reference, never re-measured.
 
@@ -373,9 +497,16 @@ the source's live phase — not attention or awareness, not a radio
 broadcast, and not a claim that the world "listens" to anything. The
 lock L is mean cos(theta_j − phi_j) over the measure window — a
 geometric phase relation between two rings, not a mind following
-anything. "World" is a second ring of
-oscillators, not a place. No claim about real minds, brains, or living
-organisms.
+anything. "The hybrid" is a drive allocation: a uniform base drive
+plus cascade boosts weighted by the target site's live disorder —
+a coupling rule, not attention or awareness. "A" is the drive
+amplitude, a toy parameter — the strength of the projection drive in
+the simulation — not a physical quantity, not a voltage, not a sound
+level. "World" is a second ring of
+oscillators, not a place. "The boost-weight exponent" is a
+drive-allocation shape — how the cascade boost budget is distributed
+across boosted sites — not attention or awareness. No claim about
+real minds, brains, or living organisms.
 
 ## Files
 
@@ -390,6 +521,21 @@ organisms.
   States the discovery that the drive already references theta_j, defines
   arm F as the uniform (blind) allocation under spooky cascades, and
   defines the equivalent tenth regression gate.
+- `prereg_v0.9.0.md` — frozen v0.9.0 claims and bars (before measurement).
+  Defines the hybrid arm H (uniform base, empathy-weighted cascade
+  boosts, mean targeted multiplier 1.5 by construction) and the
+  eleventh regression gate.
+- `prereg_v0.10.0.md` — frozen v0.10.0 claims and bars (before measurement).
+  Defines the smaller-A arms H15 (A = 0.015) and H10 (A = 0.010) and
+  the twelfth regression gate; states the A-confound check (the boost
+  normalization is A-free, so scaling A scales base and boosts
+  together with no confound).
+- `prereg_v0.11.0.md` — frozen v0.11.0 claims and bars (before measurement).
+  Defines the steeper hybrids H2 (quadratic, q ∝ d²) and H3 (cubic,
+  q ∝ d³) at the full A = 0.02 and the thirteenth regression gate;
+  states the frozen "best steeper arm" selection rule and the
+  decision rule (shape fixes the sum → tune the exponent; otherwise
+  → slow the world).
 - `projection.py` — source + world simulator (source bit-identical to
   calibrator v0.2.0 at gamma 0, cascades off).
 - `run_projection.py` — v0.1.0 runner + judge, with the regression gate.
@@ -400,7 +546,10 @@ organisms.
 - `run_projection_v0.6.0.py` — v0.6.0 runner + judge, with all eight gates.
 - `run_projection_v0.7.0.py` — v0.7.0 runner + judge, with all nine gates.
 - `run_projection_v0.8.0.py` — v0.8.0 runner + judge, with all ten gates.
-- `tests_projection.py` — 63/63 tests.
+- `run_projection_v0.9.0.py` — v0.9.0 runner + judge, with all eleven gates.
+- `run_projection_v0.10.0.py` — v0.10.0 runner + judge, with all twelve gates.
+- `run_projection_v0.11.0.py` — v0.11.0 runner + judge, with all thirteen gates.
+- `tests_projection.py` — 79/79 tests.
 - `frozen_reference.json` — frozen v0.1.0 Phase 1 D* values.
 - `results_projection.md` — v0.1.0 measured results and reading (5/7).
 - `results_projection_data.json` — v0.1.0 per-run summaries (210 runs).
@@ -440,6 +589,21 @@ organisms.
 - `results_projection_v0.8.0_data.json` — v0.8.0 per-run summaries
   (252 runs).
 - `results_projection_v0.8.0_raw.txt` — console output of the v0.8.0 run.
+- `results_projection_v0.9.0.md` — v0.9.0 measured results and reading
+  (4/6).
+- `results_projection_v0.9.0_data.json` — v0.9.0 per-run summaries
+  (342 runs).
+- `results_projection_v0.9.0_raw.txt` — console output of the v0.9.0 run.
+- `results_projection_v0.10.0.md` — v0.10.0 measured results and reading
+  (0/6).
+- `results_projection_v0.10.0_data.json` — v0.10.0 per-run summaries
+  (522 runs).
+- `results_projection_v0.10.0_raw.txt` — console output of the v0.10.0 run.
+- `results_projection_v0.11.0.md` — v0.11.0 measured results and reading
+  (3/6).
+- `results_projection_v0.11.0_data.json` — v0.11.0 per-run summaries
+  (522 runs).
+- `results_projection_v0.11.0_raw.txt` — console output of the v0.11.0 run.
 
 Built on: [self-observing-calibrator](https://github.com/sparkainlp-x/self-observing-calibrator)
 (v0.2.0) and [consciousness-waves-membrane](https://github.com/sparkainlp-x/consciousness-waves-membrane)

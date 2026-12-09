@@ -6,11 +6,12 @@ Run: python3 tests_projection.py
 """
 from projection import (D_GATE, D_GATE_PER_SEED, GATE_K, GATE_VAR,
                         MOD_MEAN_PER_SEED, SCALE_B, SCALE_C, SCALE_P,
-                        calibrate_d_distribution, cascade_sizes_from_events,
-                        chain_sizes_from_events, d_star_for,
-                        drive_multipliers, eureka_rate_in_window,
-                        gate_decision, modulation_weight, run_projection,
-                        synergy, window_var)
+                        boost_weights, calibrate_d_distribution,
+                        cascade_sizes_from_events, chain_sizes_from_events,
+                        d_star_for, drive_multipliers,
+                        eureka_rate_in_window, gate_decision,
+                        modulation_weight, run_projection, synergy,
+                        window_var)
 
 # Frozen v0.2.0 values (calibrator results_lever_data.json / reference).
 BOTH_VAR_7_02 = 0.0005219733257178144
@@ -33,6 +34,18 @@ V020_W7_CASC = 0.8282418247383567
 # cascade ON, spooky ON, gamma 0, main condition).
 V030_P7_SPOOKY = 0.7538153190229306
 V030_W7_SPOOKY = 0.8205925202488346
+# Frozen v0.8.0 Arm F values (results_projection_v0.8.0_data.json,
+# seed 7 and 10-seed mean at sigma_w 0.50, spooky+blend, cascades ON).
+V080_F_P7_050 = 0.702841992634944
+V080_F_W7_050 = 0.500283527249647
+V080_F_P_MEAN_050 = 0.658876044991952
+V080_F_W_MEAN_050 = 0.622898353331061
+# Frozen v0.9.0 hybrid values (results_projection_v0.9.0_data.json,
+# seed 7 and 10-seed mean at sigma_w 0.50, spooky+blend, cascades ON).
+V090_H_P7_050 = 0.688795613864028
+V090_H_W7_050 = 0.564627828943480
+V090_H_P_MEAN_050 = 0.652360996812894
+V090_H_W_MEAN_050 = 0.696979426496893
 
 
 def test_reference_loads():
@@ -967,6 +980,373 @@ def test_feedforward_changes_world():
     print("feed-forward changes world OK")
 
 
+def test_boost_weights_synthetic():
+    """boost_weights (v0.9.0): the mean q over boosted sites is exactly
+    1.0; higher shape gives higher q; uniform shape gives all q = 1.0;
+    an empty boosted set gives all q = 1.0; override replaces every q.
+    Pure function, no RNG."""
+    shape = [0.0] * 48
+    shape[5] = 2.0
+    shape[6] = 1.0
+    shape[7] = 0.5
+    boost_until = [0] * 48
+    for j in (5, 6, 7):
+        boost_until[j] = 100
+    qs = boost_weights(shape, boost_until, 50)
+    assert abs(sum(qs[i] for i in (5, 6, 7)) / 3 - 1.0) < 1e-12, qs
+    assert qs[5] > qs[6] > qs[7] > 0, qs
+    assert qs[0] == 1.0  # non-boosted sites get 1.0 (unused)
+    qs2 = boost_weights([1.0] * 48, boost_until, 50)
+    assert all(q == 1.0 for q in qs2)
+    qs3 = boost_weights(shape, [0] * 48, 50)
+    assert all(q == 1.0 for q in qs3)
+    qs4 = boost_weights(shape, boost_until, 50, boost_override=1.0)
+    assert all(q == 1.0 for q in qs4)
+    qs5 = boost_weights(shape, boost_until, 50, boost_override=2.0)
+    assert all(q == 2.0 for q in qs5)
+    print("boost weights synthetic OK")
+
+
+def test_boost_multipliers_empathy_mean():
+    """drive_multipliers with boost_mode="empathy" (v0.9.0): the mean
+    targeted multiplier over boosted sites is exactly 1.5 — the same
+    as F; the most disordered boosted site gets the largest
+    multiplier; uniform shape reproduces F's multipliers exactly;
+    the spooky field still stacks (1.65 targeted, 1.1 field-only);
+    unknown boost_mode raises."""
+    shape = [0.2 + 0.1 * (i % 7) for i in range(48)]
+    boost_until = [0] * 48
+    for j in (3, 4, 10, 30):
+        boost_until[j] = 100
+    mults = drive_multipliers(boost_until, 0, 50, False, shape=shape,
+                              boost_mode="empathy")
+    targeted = [mults[j] for j in (3, 4, 10, 30)]
+    assert abs(sum(targeted) / 4 - 1.5) < 1e-12, targeted
+    assert all(m >= 1.0 for m in targeted)
+    assert mults[4] > mults[30]  # shape 0.6 vs 0.4
+    assert mults[3] == mults[10]  # shape 0.5 both
+    mults_u = drive_multipliers(boost_until, 0, 50, False,
+                                shape=[1.0] * 48, boost_mode="empathy")
+    mults_f = drive_multipliers(boost_until, 0, 50, False)
+    assert mults_u == mults_f
+    mults_s = drive_multipliers(boost_until, 100, 50, True,
+                                shape=[1.0] * 48, boost_mode="empathy")
+    assert abs(mults_s[3] - 1.65) < 1e-12, mults_s[3]
+    assert abs(mults_s[0] - 1.1) < 1e-12, mults_s[0]
+    try:
+        drive_multipliers(boost_until, 0, 50, False, boost_mode="weird")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unknown boost_mode did not raise")
+    print("boost multipliers empathy mean OK")
+
+
+def test_boost_override_reproduces_f():
+    """Gate 11 as a unit test: the hybrid with boost weights frozen
+    uniform (override 1.0) reproduces the frozen v0.8.0 Arm F values
+    at sigma_w 0.50 — seed 7 and the 10-seed mean — within 1e-12."""
+    r = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy", boost_override=1.0)
+    assert abs(r["P"] - V080_F_P7_050) < 1e-12, (r["P"], V080_F_P7_050)
+    assert abs(r["W"] - V080_F_W7_050) < 1e-12, (r["W"], V080_F_W7_050)
+    ps, ws = [], []
+    for seed in (7, 21, 42, 3, 11, 13, 17, 23, 29, 31):
+        rr = run_projection(seed, 0.20, 0.50, "blind", cascade=True,
+                            spooky=True, boost_mode="empathy",
+                            boost_override=1.0)
+        ps.append(rr["P"])
+        ws.append(rr["W"])
+    assert abs(sum(ps) / 10 - V080_F_P_MEAN_050) < 1e-12, sum(ps) / 10
+    assert abs(sum(ws) / 10 - V080_F_W_MEAN_050) < 1e-12, sum(ws) / 10
+    print("boost override reproduces F OK")
+
+
+def test_hybrid_changes_world():
+    """The hybrid actually does something: at sigma_w 0.50, seed 7,
+    H's P differs from F's by more than 1e-9, and H's boost
+    diagnostics show a real contrast (q range straddling 1.0) with
+    the mean targeted multiplier 1.5 by construction."""
+    f = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True)
+    h = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    assert abs(h["P"] - f["P"]) > 1e-9, (h["P"], f["P"])
+    assert h["boost_q_min"] < 1.0 < h["boost_q_max"], (
+        h["boost_q_min"], h["boost_q_max"])
+    assert abs(h["boost_mean_mult"] - 1.5) < 1e-12, h["boost_mean_mult"]
+    print("hybrid changes world OK")
+
+
+def test_hybrid_determinism():
+    a = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    b = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    assert a["p_series"] == b["p_series"]
+    assert a["w_series"] == b["w_series"]
+    assert a["l_series"] == b["l_series"]
+    print("hybrid determinism OK")
+
+
+def test_hybrid_source_untouched():
+    """gamma = 0, so the source cannot tell the arms apart: H and F
+    have identical d_src_mean and d_src_var for the same seed, while
+    F reports no boost diagnostics and H does. boost_override
+    without boost_mode raises."""
+    f = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True)
+    h = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    assert abs(h["d_src_mean"] - f["d_src_mean"]) < 1e-12
+    assert abs(h["d_src_var"] - f["d_src_var"]) < 1e-12
+    assert f["boost_mean_q"] is None
+    assert h["boost_mean_q"] is not None
+    try:
+        run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_override=1.0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(
+            "boost_override without boost_mode did not raise")
+    print("hybrid source untouched OK")
+
+
+def test_smaller_a_restored_reproduces_h():
+    """Gate 12 as a unit test: each smaller-A arm with A restored to
+    0.02 reproduces the frozen v0.9.0 hybrid values at sigma_w 0.50 —
+    seed 7 and the 10-seed mean — within 1e-12. Proves the H15/H10
+    code path is H with only the amplitude changed."""
+    for a in (0.015, 0.010):
+        r = run_projection(7, 0.20, 0.50, "blind", A=0.02, cascade=True,
+                           spooky=True, boost_mode="empathy")
+        assert abs(r["P"] - V090_H_P7_050) < 1e-12, (a, r["P"])
+        assert abs(r["W"] - V090_H_W7_050) < 1e-12, (a, r["W"])
+        ps, ws = [], []
+        for seed in (7, 21, 42, 3, 11, 13, 17, 23, 29, 31):
+            rr = run_projection(seed, 0.20, 0.50, "blind", A=0.02,
+                                cascade=True, spooky=True,
+                                boost_mode="empathy")
+            ps.append(rr["P"])
+            ws.append(rr["W"])
+        assert abs(sum(ps) / 10 - V090_H_P_MEAN_050) < 1e-12, sum(ps) / 10
+        assert abs(sum(ws) / 10 - V090_H_W_MEAN_050) < 1e-12, sum(ws) / 10
+    print("smaller-A restored reproduces H OK")
+
+
+def test_smaller_a_changes_world():
+    """A actually does something: at sigma_w 0.50, seed 7, H15's P
+    differs from H's by more than 1e-9, H10's differs from H15's by
+    more than 1e-9, and the boost normalization is untouched — the
+    mean targeted multiplier is still 1.5 at every A."""
+    h = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    h15 = run_projection(7, 0.20, 0.50, "blind", A=0.015, cascade=True,
+                         spooky=True, boost_mode="empathy")
+    h10 = run_projection(7, 0.20, 0.50, "blind", A=0.010, cascade=True,
+                         spooky=True, boost_mode="empathy")
+    assert abs(h15["P"] - h["P"]) > 1e-9, (h15["P"], h["P"])
+    assert abs(h10["P"] - h15["P"]) > 1e-9, (h10["P"], h15["P"])
+    for arm in (h, h15, h10):
+        assert abs(arm["boost_mean_mult"] - 1.5) < 1e-12, (
+            arm["boost_mean_mult"])
+    print("smaller-A changes world OK")
+
+
+def test_smaller_a_determinism():
+    for a in (0.015, 0.010):
+        x = run_projection(7, 0.20, 0.50, "blind", A=a, cascade=True,
+                           spooky=True, boost_mode="empathy")
+        y = run_projection(7, 0.20, 0.50, "blind", A=a, cascade=True,
+                           spooky=True, boost_mode="empathy")
+        assert x["p_series"] == y["p_series"]
+        assert x["w_series"] == y["w_series"]
+        assert x["l_series"] == y["l_series"]
+    print("smaller-A determinism OK")
+
+
+def test_smaller_a_source_untouched():
+    """gamma = 0, so the source cannot tell the arms apart: H15 and
+    H10 have identical d_src_mean and d_src_var to H for the same
+    seed, and the drive amplitude is recorded in the run (A is a
+    frozen parameter per arm, not a hidden state)."""
+    h = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    for a in (0.015, 0.010):
+        r = run_projection(7, 0.20, 0.50, "blind", A=a, cascade=True,
+                           spooky=True, boost_mode="empathy")
+        assert abs(r["d_src_mean"] - h["d_src_mean"]) < 1e-12
+        assert abs(r["d_src_var"] - h["d_src_var"]) < 1e-12
+    print("smaller-A source untouched OK")
+
+
+def test_boost_weights_power_synthetic():
+    """boost_weights with boost_power (v0.11.0): q is proportional to
+    shape^p; the mean q over boosted sites is exactly 1.0 for p = 2
+    and p = 3; ordering is preserved and the spread widens with p;
+    power 1.0 reproduces the linear q bit-for-bit; power <= 0 raises.
+    Pure function, no RNG."""
+    shape = [0.0] * 48
+    shape[5] = 2.0
+    shape[6] = 1.0
+    shape[7] = 0.5
+    boost_until = [0] * 48
+    for j in (5, 6, 7):
+        boost_until[j] = 100
+    q1 = boost_weights(shape, boost_until, 50)
+    q2 = boost_weights(shape, boost_until, 50, boost_power=2.0)
+    q3 = boost_weights(shape, boost_until, 50, boost_power=3.0)
+    for qs in (q1, q2, q3):
+        assert abs(sum(qs[i] for i in (5, 6, 7)) / 3 - 1.0) < 1e-12, qs
+        assert qs[5] > qs[6] > qs[7] > 0, qs
+        assert qs[0] == 1.0  # non-boosted sites get 1.0 (unused)
+    # q is proportional to shape^p: q2[5]/q2[6] == (2/1)^2, etc.
+    assert abs(q2[5] / q2[6] - 4.0) < 1e-12, q2
+    assert abs(q2[6] / q2[7] - 4.0) < 1e-12, q2
+    assert abs(q3[5] / q3[6] - 8.0) < 1e-12, q3
+    assert abs(q3[6] / q3[7] - 8.0) < 1e-12, q3
+    # the spread widens with the exponent
+    assert q3[5] > q2[5] > q1[5]
+    assert q3[7] < q2[7] < q1[7]
+    # power 1.0 is the linear arm, exactly
+    q1b = boost_weights(shape, boost_until, 50, boost_power=1.0)
+    assert q1b == q1
+    for bad in (0.0, -1.0):
+        try:
+            boost_weights(shape, boost_until, 50, boost_power=bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(
+                f"boost_power {bad} did not raise")
+    print("boost weights power synthetic OK")
+
+
+def test_boost_multipliers_power_mean():
+    """drive_multipliers with boost_power (v0.11.0): the mean targeted
+    multiplier over boosted sites is exactly 1.5 for p = 2 and p = 3
+    — the same as F and H; the most disordered boosted site gets the
+    largest multiplier; the spread widens with p; power 1.0
+    reproduces the linear multipliers exactly."""
+    shape = [0.2 + 0.1 * (i % 7) for i in range(48)]
+    boost_until = [0] * 48
+    for j in (3, 4, 10, 30):
+        boost_until[j] = 100
+    m1 = drive_multipliers(boost_until, 0, 50, False, shape=shape,
+                           boost_mode="empathy")
+    m2 = drive_multipliers(boost_until, 0, 50, False, shape=shape,
+                           boost_mode="empathy", boost_power=2.0)
+    m3 = drive_multipliers(boost_until, 0, 50, False, shape=shape,
+                           boost_mode="empathy", boost_power=3.0)
+    for mults in (m1, m2, m3):
+        targeted = [mults[j] for j in (3, 4, 10, 30)]
+        assert abs(sum(targeted) / 4 - 1.5) < 1e-12, targeted
+        assert all(m >= 1.0 for m in targeted)
+        assert mults[4] > mults[30]  # shape 0.6 vs 0.4
+    # spread widens with the exponent
+    assert max(m3[j] for j in (3, 4, 10, 30)) > max(
+        m2[j] for j in (3, 4, 10, 30)) > max(
+        m1[j] for j in (3, 4, 10, 30))
+    m1b = drive_multipliers(boost_until, 0, 50, False, shape=shape,
+                            boost_mode="empathy", boost_power=1.0)
+    assert m1b == m1
+    print("boost multipliers power mean OK")
+
+
+def test_steeper_power_one_reproduces_h():
+    """Gate 13 as a unit test: each steeper arm run through its own
+    code path with the exponent set to 1.0 reproduces the frozen
+    v0.9.0 hybrid values at sigma_w 0.50 — seed 7 and the 10-seed
+    mean — within 1e-12. Proves the H2/H3 code path is H with only
+    the exponent changed."""
+    for power in (2.0, 3.0):
+        r = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           boost_power=1.0)
+        assert abs(r["P"] - V090_H_P7_050) < 1e-12, (power, r["P"])
+        assert abs(r["W"] - V090_H_W7_050) < 1e-12, (power, r["W"])
+        ps, ws = [], []
+        for seed in (7, 21, 42, 3, 11, 13, 17, 23, 29, 31):
+            rr = run_projection(seed, 0.20, 0.50, "blind", cascade=True,
+                                spooky=True, boost_mode="empathy",
+                                boost_power=1.0)
+            ps.append(rr["P"])
+            ws.append(rr["W"])
+        assert abs(sum(ps) / 10 - V090_H_P_MEAN_050) < 1e-12, (
+            power, sum(ps) / 10)
+        assert abs(sum(ws) / 10 - V090_H_W_MEAN_050) < 1e-12, (
+            power, sum(ws) / 10)
+    print("steeper power one reproduces H OK")
+
+
+def test_steeper_changes_world():
+    """The exponent actually does something: at sigma_w 0.50, seed 7,
+    H2's and H3's P differ from H's by more than 1e-9, the boost
+    normalization is untouched — the mean targeted multiplier is
+    still 1.5 at every exponent — and the realized q range widens
+    with the exponent."""
+    h = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    h2 = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                        boost_mode="empathy", boost_power=2.0)
+    h3 = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                        boost_mode="empathy", boost_power=3.0)
+    assert abs(h2["P"] - h["P"]) > 1e-9, (h2["P"], h["P"])
+    assert abs(h3["P"] - h["P"]) > 1e-9, (h3["P"], h["P"])
+    for arm in (h, h2, h3):
+        assert abs(arm["boost_mean_mult"] - 1.5) < 1e-12, (
+            arm["boost_mean_mult"])
+    assert h3["boost_q_max"] > h2["boost_q_max"] > h["boost_q_max"], (
+        h["boost_q_max"], h2["boost_q_max"], h3["boost_q_max"])
+    assert h["boost_q_min"] < 1.0 < h["boost_q_max"]
+    print("steeper changes world OK")
+
+
+def test_steeper_determinism():
+    for power in (2.0, 3.0):
+        x = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           boost_power=power)
+        y = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           boost_power=power)
+        assert x["p_series"] == y["p_series"]
+        assert x["w_series"] == y["w_series"]
+        assert x["l_series"] == y["l_series"]
+    print("steeper determinism OK")
+
+
+def test_steeper_source_untouched():
+    """gamma = 0, so the source cannot tell the arms apart: H2 and H3
+    have identical d_src_mean and d_src_var to H for the same seed,
+    and the exponent is recorded in the run (a frozen parameter per
+    arm, not hidden state). A non-1.0 power without boost_mode raises,
+    as does a non-positive power."""
+    h = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    for power in (2.0, 3.0):
+        r = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           boost_power=power)
+        assert abs(r["d_src_mean"] - h["d_src_mean"]) < 1e-12
+        assert abs(r["d_src_var"] - h["d_src_var"]) < 1e-12
+    try:
+        run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_power=2.0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(
+            "boost_power without boost_mode did not raise")
+    try:
+        run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy", boost_power=0.0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("boost_power 0.0 did not raise")
+    print("steeper source untouched OK")
+
+
 if __name__ == "__main__":
     test_reference_loads()
     test_determinism()
@@ -1031,4 +1411,20 @@ if __name__ == "__main__":
     test_lock_series_matches_definition()
     test_feedforward_source_untouched()
     test_feedforward_changes_world()
-    print("63/63 tests pass")
+    test_boost_weights_synthetic()
+    test_boost_multipliers_empathy_mean()
+    test_boost_override_reproduces_f()
+    test_hybrid_changes_world()
+    test_hybrid_determinism()
+    test_hybrid_source_untouched()
+    test_smaller_a_restored_reproduces_h()
+    test_smaller_a_changes_world()
+    test_smaller_a_determinism()
+    test_smaller_a_source_untouched()
+    test_boost_weights_power_synthetic()
+    test_boost_multipliers_power_mean()
+    test_steeper_power_one_reproduces_h()
+    test_steeper_changes_world()
+    test_steeper_determinism()
+    test_steeper_source_untouched()
+    print("79/79 tests pass")

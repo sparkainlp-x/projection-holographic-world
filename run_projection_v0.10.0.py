@@ -1,0 +1,651 @@
+# Copyright (c) 2026 Jean-Francois Brisson (Spark AI NLP)
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Run the smaller-uniform-drive experiment, v0.10.0 (see
+prereg_v0.10.0.md). Extends v0.9.0; v0.1.0's, v0.2.0's, v0.3.0's,
+v0.4.0's, v0.5.0's, v0.6.0's, v0.7.0's, v0.8.0's and v0.9.0's preregs,
+results and run scripts are untouched.
+
+Five arms, same spooky+blend configuration, cascades ON, gamma 0,
+source sigma 0.20. NO gate, NO weight in any arm:
+  U (ungated) - empathy allocation: betas[i] = A * s_i, s_i = w_i / mw
+      (drive weighted by the world's local disorder), A = 0.02.
+  F (phase-locked broadcast) - blind allocation: betas[i] = A at every
+      site (uniform drive toward the source's live phase theta_j),
+      A = 0.02. Re-measured only so gate 6c still passes; diagnostic.
+  H (hybrid) - blind base (betas[i] = A) with empathy-weighted
+      cascade boosts: a boosted site i gets a targeted multiplier
+      1 + 0.5 * q_i, q_i = s_i / mean(s over boosted sites at that
+      tick); the global field stays uniform x1.1. A = 0.02.
+  H15 (hybrid, smaller drive) - exactly H at A = 0.015.
+  H10 (hybrid, smaller drive) - exactly H at A = 0.010.
+The drive in all arms is A * sin(theta_j - phi_j) per site after
+allocation and cascade/spooky multipliers; the ONLY difference
+between H, H15 and H10 is A. The lock L = mean over the measure
+window of mean_j cos(theta_j - phi_j) is measured for all arms.
+Cliff sweep: sigma_w in {0.20, 0.40, 0.45, 0.50, 0.55, 0.60, 0.65,
+0.70}.
+
+Main condition: source sigma 0.20, drive A = 0.02 / 0.015 / 0.010 by
+arm, gamma = 0, cascades ON, spooky ON. Regression gates (the run
+aborts before judging if any fails):
+  1. source BOTH mean var ratio == frozen v0.2.0 calibrator value
+     0.9158506620072608 within 1e-9 (gamma 0, cascade off, gate off).
+  2. gamma 0, cascade off, gate off reproduces frozen v0.1.0 empathy
+     P/W for seed 7 at the main condition within 1e-12.
+  3. gamma 0, cascade ON, spooky OFF, gate off reproduces frozen v0.2.0
+     empathy P/W for seed 7 at the main condition within 1e-12.
+  4. gate forced ON (gated=True, gate_var=inf), cascade ON, spooky ON
+     reproduces frozen v0.3.0 spooky empathy P/W for seed 7 at the main
+     condition within 1e-12.
+  5. EACH gated arm forced ON with scale 1.0 reproduces the frozen
+     v0.3.0 spooky empathy P/W for seed 7 within 1e-12 (A/B as in
+     v0.5.0 with d_gate=-inf, C with gate_var=inf, and arms P/Q with
+     d_gate=-inf).
+  6. the ungated arm reproduces the frozen v0.4.0 ungated values
+     (seed 7 at 0.20; 10-seed mean P/W at 0.50) within 1e-12; the
+     re-measured F arm reproduces the frozen v0.8.0 Arm F 10-seed
+     mean P/W at 0.50 within 1e-12 (gate 6c).
+  7. arm V reproduces the frozen v0.4.0 gated seed-7 P/W at 0.50
+     within 1e-12.
+  8. the per-seed gate run with a POOLED threshold (d_gate = D_GATE,
+     scale 2.0) reproduces the frozen v0.5.0 Arm B values within 1e-12
+     (10-seed mean P/W at 0.50 and seed-7 P/W at 0.50).
+  9. each modulation variant with its weight frozen to a constant
+     (override 1.0) reproduces the frozen v0.3.0 spooky empathy P/W
+     for seed 7 at the main condition within 1e-12.
+  10. the feed-forward arm F (condition "blind") with cascade OFF and
+      spooky OFF reproduces the frozen v0.1.0 blind values within
+      1e-12 — seed 7 at the main condition and the 10-seed mean P/W
+      at sigma_w 0.20.
+  11. the hybrid arm H with its boost weights frozen uniform
+      (boost_mode="empathy", boost_override=1.0) reproduces the
+      frozen v0.8.0 Arm F values within 1e-12 — the 10-seed mean P/W
+      at sigma_w 0.50 and the seed-7 P/W at sigma_w 0.50.
+  12. NEW: each smaller-A arm with A restored to 0.02 reproduces the
+      frozen v0.9.0 hybrid values within 1e-12 — the 10-seed mean P/W
+      at sigma_w 0.50 and the seed-7 P/W at sigma_w 0.50.
+Judges T1-T6. Stdlib only.
+
+Usage: python3 run_projection_v0.10.0.py (writes
+results_projection_v0.10.0_data.json; redirect stdout to
+results_projection_v0.10.0_raw.txt)
+"""
+import json
+import sys
+
+from projection import (D_GATE, DRIVE_A, GATE_K, GATE_VAR, SCALE_B,
+                        load_reference, run_projection)
+
+SEEDS = (7, 21, 42, 3, 11, 13, 17, 23, 29, 31)
+SIGMAS = (0.00, 0.05, 0.10, 0.15, 0.20, 0.30, 0.40)
+SIGMAS_POS = tuple(s for s in SIGMAS if s > 0.0)
+MAIN_SRC = 0.20
+MAIN_WORLD = 0.20
+FINE_GRID = (0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70)
+GRID = (0.20,) + FINE_GRID
+FROZEN_RATIO_BOTH = 0.9158506620072608
+FROZEN_P7 = 0.7308253922269918  # v0.1.0 empathy, seed 7, main condition
+FROZEN_W7 = 0.841957478658132
+FROZEN_P7_CASC = 0.742710110077931  # v0.2.0 empathy cascade ON, seed 7
+FROZEN_W7_CASC = 0.8282418247383567
+FROZEN_P7_SPOOKY = 0.7538153190229306  # v0.3.0 spooky, seed 7, main cond.
+FROZEN_W7_SPOOKY = 0.8205925202488346
+FROZEN_V40_GATED_P7_050 = 0.5634020008844468  # v0.4.0 gated, seed 7, 0.50
+FROZEN_V40_GATED_W7_050 = 0.6145902788068484
+FROZEN_V40_UNGATED_P50 = 0.5836208909470241  # v0.4.0 ungated mean, 0.50
+FROZEN_V40_UNGATED_W50 = 0.7618079028877462
+FROZEN_V40_CLIFF_U = 0.478  # v0.4.0/v0.5.0/v0.6.0/v0.7.0/v0.8.0 ungated cliff
+FROZEN_V50_B_P50 = 0.5220163015309199  # v0.5.0 Arm B mean P at 0.50
+FROZEN_V50_B_W50 = 0.7174194153809561
+FROZEN_V50_B_P7_050 = 0.6054428080844207
+FROZEN_V50_B_W7_050 = 0.6501716049906606
+FROZEN_V10_BLIND_P7 = 0.8274341873265109  # v0.1.0 blind, seed 7, main cond.
+FROZEN_V10_BLIND_W7 = 0.8204911144686186
+FROZEN_V10_BLIND_P_MEAN = 0.7795579868563661  # v0.1.0 blind 10-seed mean
+FROZEN_V10_BLIND_W_MEAN = 0.8825873860007436
+FROZEN_V80_F_P50 = 0.658876044991952  # v0.8.0 Arm F mean P at 0.50
+FROZEN_V80_F_W50 = 0.622898353331061  # v0.8.0 Arm F mean W at 0.50
+FROZEN_V80_F_P7_050 = 0.702841992634944  # v0.8.0 Arm F seed 7 P at 0.50
+FROZEN_V80_F_W7_050 = 0.500283527249647  # v0.8.0 Arm F seed 7 W at 0.50
+FROZEN_V80_F_RATE50 = 239.26  # v0.8.0 Arm F mean eureka rate at 0.50
+FROZEN_V80_F_CLIFF = 0.5488126  # v0.8.0 Arm F cliff
+FROZEN_V90_H_P50 = 0.652360996812894  # v0.9.0 hybrid mean P at 0.50
+FROZEN_V90_H_W50 = 0.696979426496893  # v0.9.0 hybrid mean W at 0.50
+FROZEN_V90_H_P7_050 = 0.688795613864028  # v0.9.0 hybrid seed 7 P at 0.50
+FROZEN_V90_H_W7_050 = 0.564627828943480  # v0.9.0 hybrid seed 7 W at 0.50
+FROZEN_V90_H_CLIFF = 0.5501634  # v0.9.0 hybrid cliff
+A_H15 = 0.015  # smaller uniform drive (three quarters)
+A_H10 = 0.010  # smaller uniform drive (one half)
+
+
+def mean(xs):
+    return sum(xs) / len(xs)
+
+
+def cliff_of(p_by_s, grid):
+    """Sigma_w where the 10-seed mean P crosses 0.60 downward, linearly
+    interpolated on the grid (frozen rule, prereg_v0.4.0.md). Returns
+    (cliff, bracket) where bracket is the bracketing (s_lo, s_hi) pair
+    or None at an edge (cliff = grid edge, conservative)."""
+    for i in range(len(grid) - 1):
+        s_lo, s_hi = grid[i], grid[i + 1]
+        p_lo, p_hi = p_by_s[s_lo], p_by_s[s_hi]
+        if p_lo >= 0.60 > p_hi:
+            c = s_lo + (p_lo - 0.60) / (p_lo - p_hi) * (s_hi - s_lo)
+            return c, (s_lo, s_hi)
+    if p_by_s[grid[0]] < 0.60:
+        return grid[0], None
+    return grid[-1], None
+
+
+def main():
+    ref = load_reference()
+    print(f"Reference loaded: {len(ref)} frozen D* values (v0.1.0 Phase 1).")
+    data = {}
+
+    def store(cond, seed, s_src, s_w, r, gamma=0.0, cascade=False,
+              spooky=False, mode="U", a=DRIVE_A):
+        key = (f"{cond}|{seed}|{s_src}|{s_w}|g{gamma}|c{int(cascade)}"
+               f"|s{int(spooky)}|m{mode}")
+        data[key] = {"A": a, "P": r["P"], "W": r["W"], "P+W": r["P+W"],
+                     "L": r["L"],
+                     "varP": r["varP"], "varW": r["varW"],
+                     "d_src_mean": r["d_src_mean"],
+                     "d_src_var": r["d_src_var"],
+                     "offset": r["offset"],
+                     "cascade_mean": r["cascade_mean"],
+                     "cascade_n": r["cascade_n"],
+                     "chain_mean": r["chain_mean"],
+                     "chain_n": r["chain_n"],
+                     "eureka_rate": r["eureka_rate"],
+                     "n_eurekas_window": r["n_eurekas_window"],
+                     "duty": r["duty"],
+                     "gate_on_ticks": r["gate_on_ticks"],
+                     "gate_total_ticks": r["gate_total_ticks"],
+                     "mean_gate_scale": r["mean_gate_scale"],
+                     "d_on_mean": r["d_on_mean"],
+                     "d_off_mean": r["d_off_mean"],
+                     "var_on_mean": r["var_on_mean"],
+                     "var_off_mean": r["var_off_mean"],
+                     "mod_mean_weight": r["mod_mean_weight"],
+                     "mod_weight_hi": r["mod_weight_hi"],
+                     "mod_weight_lo": r["mod_weight_lo"],
+                     "mod_contrast": r["mod_contrast"],
+                     "mod_weight_min": r["mod_weight_min"],
+                     "mod_weight_max": r["mod_weight_max"],
+                     "boost_mean_q": r["boost_mean_q"],
+                     "boost_q_min": r["boost_q_min"],
+                     "boost_q_max": r["boost_q_max"],
+                     "boost_mean_mult": r["boost_mean_mult"]}
+
+    def get(cond, s_src, s_w, field, gamma=0.0, cascade=False,
+            spooky=False, mode="U"):
+        vals = []
+        for seed in SEEDS:
+            key = (f"{cond}|{seed}|{s_src}|{s_w}|g{gamma}"
+                   f"|c{int(cascade)}|s{int(spooky)}|m{mode}")
+            vals.append(data[key][field])
+        return mean(vals)
+
+    def fail(msg):
+        print(f"REGRESSION GATE FAILED: {msg} Aborting before judging.",
+              file=sys.stderr)
+        sys.exit(1)
+
+    def cond_of(mode):
+        """F, H, H15 and H10 are the blind condition (uniform base
+        drive toward theta_j); U is the empathy condition. H15r/H10r
+        are the gate-12 restored runs (blind, A = 0.02)."""
+        return ("blind" if mode in ("F", "H", "Hovr", "H15", "H10",
+                                    "H15r", "H10r") else "empathy")
+
+    def a_of(mode):
+        """Drive amplitude per arm. The ONLY difference between H,
+        H15 and H10 is A."""
+        if mode == "H15":
+            return A_H15
+        if mode == "H10":
+            return A_H10
+        return DRIVE_A
+
+    def boost_kw(mode):
+        if mode in ("H", "H15", "H10", "H15r", "H10r"):
+            return {"boost_mode": "empathy"}
+        if mode == "Hovr":
+            return {"boost_mode": "empathy", "boost_override": 1.0}
+        return {}
+
+    # --- Phase 0: regression gates 1-4 (gamma 0, cascade off = v0.1.0). ---
+    for seed in SEEDS:
+        for s_src in SIGMAS:
+            r = run_projection(seed, s_src, MAIN_WORLD, "empathy")
+            store("empathy", seed, s_src, MAIN_WORLD, r)
+    ratios = []
+    for s in SIGMAS_POS:
+        vb = mean([data[f"empathy|{seed}|{s}|{MAIN_WORLD}|g0.0|c0|s0|mU"]
+                   ["d_src_var"] for seed in SEEDS])
+        vo = mean([ref[f"{seed}|{s}"]["var"] for seed in SEEDS])
+        ratios.append(vb / vo)
+    mean_ratio = mean(ratios)
+    if abs(mean_ratio - FROZEN_RATIO_BOTH) > 1e-9:
+        fail(f"gate 1: source BOTH ratio {mean_ratio:.6f} != frozen "
+             f"v0.2.0 {FROZEN_RATIO_BOTH}.")
+    print(f"Regression gate 1 OK: source BOTH ratio {mean_ratio:.4f} =="
+          f" frozen v0.2.0 {FROZEN_RATIO_BOTH}.")
+    p7 = data[f"empathy|7|{MAIN_SRC}|{MAIN_WORLD}|g0.0|c0|s0|mU"]["P"]
+    w7 = data[f"empathy|7|{MAIN_SRC}|{MAIN_WORLD}|g0.0|c0|s0|mU"]["W"]
+    if abs(p7 - FROZEN_P7) > 1e-12 or abs(w7 - FROZEN_W7) > 1e-12:
+        fail(f"gate 2: gamma 0, cascade off gives P={p7:.15f} "
+             f"W={w7:.15f}, frozen v0.1.0 P={FROZEN_P7:.15f} "
+             f"W={FROZEN_W7:.15f}.")
+    print(f"Regression gate 2 OK: gamma 0, cascade off reproduces frozen"
+          f" v0.1.0 (seed 7 P={p7:.6f} W={w7:.6f}).")
+    r = run_projection(7, MAIN_SRC, MAIN_WORLD, "empathy", cascade=True)
+    store("empathy", 7, MAIN_SRC, MAIN_WORLD, r, cascade=True)
+    p7c = data[f"empathy|7|{MAIN_SRC}|{MAIN_WORLD}|g0.0|c1|s0|mU"]["P"]
+    w7c = data[f"empathy|7|{MAIN_SRC}|{MAIN_WORLD}|g0.0|c1|s0|mU"]["W"]
+    if abs(p7c - FROZEN_P7_CASC) > 1e-12 or abs(w7c - FROZEN_W7_CASC) > 1e-12:
+        fail(f"gate 3: gamma 0, cascade ON, spooky OFF gives "
+             f"P={p7c:.15f} W={w7c:.15f}, frozen v0.2.0 "
+             f"P={FROZEN_P7_CASC:.15f} W={FROZEN_W7_CASC:.15f}.")
+    print(f"Regression gate 3 OK: gamma 0, cascade ON, spooky OFF"
+          f" reproduces frozen v0.2.0 (seed 7 P={p7c:.6f} W={w7c:.6f}).")
+    r = run_projection(7, MAIN_SRC, MAIN_WORLD, "empathy", cascade=True,
+                       spooky=True, gated=True, gate_var=float("inf"))
+    if (abs(r["P"] - FROZEN_P7_SPOOKY) > 1e-12
+            or abs(r["W"] - FROZEN_W7_SPOOKY) > 1e-12):
+        fail(f"gate 4: gate forced ON gives P={r['P']:.15f} "
+             f"W={r['W']:.15f}, frozen v0.3.0 spooky "
+             f"P={FROZEN_P7_SPOOKY:.15f} W={FROZEN_W7_SPOOKY:.15f}.")
+    print(f"Regression gate 4 OK: gate forced ON reproduces frozen v0.3.0"
+          f" spooky (seed 7 P={r['P']:.6f} W={r['W']:.6f}).")
+
+    # --- Phase 0b: regression gate 5 — each gated arm forced ON, scale 1.0. ---
+    forced = {
+        "A": {"gated": True, "gate_mode": "d_level",
+              "d_gate": float("-inf"), "gate_scale": 1.0},
+        "B": {"gated": True, "gate_mode": "d_level",
+              "d_gate": float("-inf"), "gate_scale": 1.0},
+        "C": {"gated": True, "gate_mode": "variance",
+              "gate_var": float("inf"), "gate_scale": 1.0},
+        "P": {"gated": True, "gate_mode": "d_level",
+              "d_gate": float("-inf"), "gate_scale": 1.0},
+        "Q": {"gated": True, "gate_mode": "d_level",
+              "d_gate": float("-inf"), "gate_scale": 1.0},
+    }
+    for arm, kw in forced.items():
+        r = run_projection(7, MAIN_SRC, MAIN_WORLD, "empathy",
+                           cascade=True, spooky=True, **kw)
+        if (abs(r["P"] - FROZEN_P7_SPOOKY) > 1e-12
+                or abs(r["W"] - FROZEN_W7_SPOOKY) > 1e-12):
+            fail(f"gate 5 (arm {arm}): forced ON gives P={r['P']:.15f} "
+                 f"W={r['W']:.15f}, frozen v0.3.0 spooky "
+                 f"P={FROZEN_P7_SPOOKY:.15f} W={FROZEN_W7_SPOOKY:.15f}.")
+        print(f"Regression gate 5 OK (arm {arm}): forced ON reproduces "
+              f"frozen v0.3.0 spooky (seed 7 P={r['P']:.6f} "
+              f"W={r['W']:.6f}).")
+
+    # --- Phase 0c: regression gate 9 — each variant, weight frozen to 1.0. ---
+    for variant in ("linear", "rank"):
+        r = run_projection(7, MAIN_SRC, MAIN_WORLD, "empathy",
+                           cascade=True, spooky=True, mod_mode=variant,
+                           mod_override=1.0)
+        if (abs(r["P"] - FROZEN_P7_SPOOKY) > 1e-12
+                or abs(r["W"] - FROZEN_W7_SPOOKY) > 1e-12):
+            fail(f"gate 9 ({variant}): constant weight 1.0 gives "
+                 f"P={r['P']:.15f} W={r['W']:.15f}, frozen v0.3.0 "
+                 f"spooky P={FROZEN_P7_SPOOKY:.15f} "
+                 f"W={FROZEN_W7_SPOOKY:.15f}.")
+        print(f"Regression gate 9 OK ({variant}): constant weight 1.0 "
+              f"reproduces frozen v0.3.0 spooky (seed 7 P={r['P']:.6f} "
+              f"W={r['W']:.6f}).")
+
+    # --- Phase 0d: regression gate 10 — blind reproduces frozen v0.1.0. ---
+    blind_ps, blind_ws = [], []
+    for seed in SEEDS:
+        r = run_projection(seed, MAIN_SRC, MAIN_WORLD, "blind")
+        store("blind", seed, MAIN_SRC, MAIN_WORLD, r, mode="F")
+        blind_ps.append(r["P"])
+        blind_ws.append(r["W"])
+    p10_7 = data[f"blind|7|{MAIN_SRC}|{MAIN_WORLD}|g0.0|c0|s0|mF"]["P"]
+    w10_7 = data[f"blind|7|{MAIN_SRC}|{MAIN_WORLD}|g0.0|c0|s0|mF"]["W"]
+    p10_m = mean(blind_ps)
+    w10_m = mean(blind_ws)
+    if (abs(p10_7 - FROZEN_V10_BLIND_P7) > 1e-12
+            or abs(w10_7 - FROZEN_V10_BLIND_W7) > 1e-12
+            or abs(p10_m - FROZEN_V10_BLIND_P_MEAN) > 1e-12
+            or abs(w10_m - FROZEN_V10_BLIND_W_MEAN) > 1e-12):
+        fail(f"gate 10: blind cascade off gives seed 7 P={p10_7:.15f} "
+             f"W={w10_7:.15f}, 10-seed mean P={p10_m:.15f} "
+             f"W={w10_m:.15f}; frozen v0.1.0 blind seed 7 "
+             f"P={FROZEN_V10_BLIND_P7:.15f} "
+             f"W={FROZEN_V10_BLIND_W7:.15f}, mean "
+             f"P={FROZEN_V10_BLIND_P_MEAN:.15f} "
+             f"W={FROZEN_V10_BLIND_W_MEAN:.15f}.")
+    print(f"Regression gate 10 OK: blind cascade off reproduces frozen "
+          f"v0.1.0 blind (seed 7 P={p10_7:.6f} W={w10_7:.6f}; "
+          f"10-seed mean P={p10_m:.6f} W={w10_m:.6f}).")
+
+    # --- Phase 0e: regression gate 11 — hybrid, weights frozen uniform. ---
+    hovr_ps, hovr_ws = [], []
+    for seed in SEEDS:
+        r = run_projection(seed, MAIN_SRC, 0.50, "blind", cascade=True,
+                           spooky=True, **boost_kw("Hovr"))
+        store("blind", seed, MAIN_SRC, 0.50, r, cascade=True, spooky=True,
+              mode="Hovr")
+        hovr_ps.append(r["P"])
+        hovr_ws.append(r["W"])
+    p11_7 = data[f"blind|7|{MAIN_SRC}|{0.50}|g0.0|c1|s1|mHovr"]["P"]
+    w11_7 = data[f"blind|7|{MAIN_SRC}|{0.50}|g0.0|c1|s1|mHovr"]["W"]
+    p11_m = mean(hovr_ps)
+    w11_m = mean(hovr_ws)
+    if (abs(p11_7 - FROZEN_V80_F_P7_050) > 1e-12
+            or abs(w11_7 - FROZEN_V80_F_W7_050) > 1e-12
+            or abs(p11_m - FROZEN_V80_F_P50) > 1e-12
+            or abs(w11_m - FROZEN_V80_F_W50) > 1e-12):
+        fail(f"gate 11: hybrid override 1.0 gives seed 7 P={p11_7:.15f} "
+             f"W={w11_7:.15f}, 10-seed mean P={p11_m:.15f} "
+             f"W={w11_m:.15f}; frozen v0.8.0 F seed 7 "
+             f"P={FROZEN_V80_F_P7_050:.15f} "
+             f"W={FROZEN_V80_F_W7_050:.15f}, mean "
+             f"P={FROZEN_V80_F_P50:.15f} "
+             f"W={FROZEN_V80_F_W50:.15f}.")
+    print(f"Regression gate 11 OK: hybrid override 1.0 reproduces frozen "
+          f"v0.8.0 F (seed 7 P={p11_7:.6f} W={w11_7:.6f}; "
+          f"10-seed mean P={p11_m:.6f} W={w11_m:.6f}).")
+
+    # --- Phase 0e2: regression gate 12 — smaller-A arms, A restored. ---
+    for mode in ("H15", "H10"):
+        rmode = mode + "r"
+        rps, rws = [], []
+        for seed in SEEDS:
+            r = run_projection(seed, MAIN_SRC, 0.50, "blind", A=DRIVE_A,
+                               cascade=True, spooky=True,
+                               boost_mode="empathy")
+            store("blind", seed, MAIN_SRC, 0.50, r, cascade=True,
+                  spooky=True, mode=rmode, a=DRIVE_A)
+            rps.append(r["P"])
+            rws.append(r["W"])
+        p12_7 = data[f"blind|7|{MAIN_SRC}|{0.50}|g0.0|c1|s1|m{rmode}"]["P"]
+        w12_7 = data[f"blind|7|{MAIN_SRC}|{0.50}|g0.0|c1|s1|m{rmode}"]["W"]
+        p12_m = mean(rps)
+        w12_m = mean(rws)
+        if (abs(p12_7 - FROZEN_V90_H_P7_050) > 1e-12
+                or abs(w12_7 - FROZEN_V90_H_W7_050) > 1e-12
+                or abs(p12_m - FROZEN_V90_H_P50) > 1e-12
+                or abs(w12_m - FROZEN_V90_H_W50) > 1e-12):
+            fail(f"gate 12 ({mode} restored): A=0.02 gives seed 7 "
+                 f"P={p12_7:.15f} W={w12_7:.15f}, 10-seed mean "
+                 f"P={p12_m:.15f} W={w12_m:.15f}; frozen v0.9.0 H "
+                 f"seed 7 P={FROZEN_V90_H_P7_050:.15f} "
+                 f"W={FROZEN_V90_H_W7_050:.15f}, mean "
+                 f"P={FROZEN_V90_H_P50:.15f} "
+                 f"W={FROZEN_V90_H_W50:.15f}.")
+        print(f"Regression gate 12 OK ({mode} restored): A=0.02 "
+              f"reproduces frozen v0.9.0 H (seed 7 P={p12_7:.6f} "
+              f"W={w12_7:.6f}; 10-seed mean P={p12_m:.6f} "
+              f"W={w12_m:.6f}).")
+
+    # --- Phase 1: grid sweep, all five modes. ---
+    for s_w in GRID:
+        for mode in ("U", "F", "H", "H15", "H10"):
+            for seed in SEEDS:
+                r = run_projection(seed, MAIN_SRC, s_w, cond_of(mode),
+                                   A=a_of(mode), cascade=True,
+                                   spooky=True, **boost_kw(mode))
+                store(cond_of(mode), seed, MAIN_SRC, s_w, r,
+                      cascade=True, spooky=True, mode=mode,
+                      a=a_of(mode))
+
+    # --- Phase 0f: regression gates 7-8 (single runs, stored for record). ---
+    r = run_projection(7, MAIN_SRC, 0.50, "empathy", cascade=True,
+                       spooky=True, gated=True, gate_mode="variance",
+                       gate_var=GATE_VAR, gate_scale=1.0)
+    store("empathy", 7, MAIN_SRC, 0.50, r, cascade=True, spooky=True,
+          mode="V")
+    if (abs(r["P"] - FROZEN_V40_GATED_P7_050) > 1e-12
+            or abs(r["W"] - FROZEN_V40_GATED_W7_050) > 1e-12):
+        fail(f"gate 7: arm V seed 7 at 0.50 gives P={r['P']:.15f} "
+             f"W={r['W']:.15f}, frozen v0.4.0 gated "
+             f"P={FROZEN_V40_GATED_P7_050:.15f} "
+             f"W={FROZEN_V40_GATED_W7_050:.15f}.")
+    print(f"Regression gate 7 OK: arm V seed 7 at 0.50 reproduces frozen "
+          f"v0.4.0 gated (P={r['P']:.6f} W={r['W']:.6f}).")
+    for seed in SEEDS:
+        r = run_projection(seed, MAIN_SRC, 0.50, "empathy", cascade=True,
+                           spooky=True, gated=True, gate_mode="d_level",
+                           d_gate=D_GATE, gate_scale=SCALE_B)
+        store("empathy", seed, MAIN_SRC, 0.50, r, cascade=True,
+              spooky=True, mode="Bpool")
+    p8 = get("empathy", MAIN_SRC, 0.50, "P", cascade=True, spooky=True,
+             mode="Bpool")
+    w8 = get("empathy", MAIN_SRC, 0.50, "W", cascade=True, spooky=True,
+             mode="Bpool")
+    p8_7 = data[f"empathy|7|{MAIN_SRC}|{0.50}|g0.0|c1|s1|mBpool"]["P"]
+    w8_7 = data[f"empathy|7|{MAIN_SRC}|{0.50}|g0.0|c1|s1|mBpool"]["W"]
+    if (abs(p8 - FROZEN_V50_B_P50) > 1e-12
+            or abs(w8 - FROZEN_V50_B_W50) > 1e-12
+            or abs(p8_7 - FROZEN_V50_B_P7_050) > 1e-12
+            or abs(w8_7 - FROZEN_V50_B_W7_050) > 1e-12):
+        fail(f"gate 8: pooled-threshold Arm B reproduction gives mean "
+             f"P={p8:.15f} W={w8:.15f}, seed 7 P={p8_7:.15f} "
+             f"W={w8_7:.15f}; frozen v0.5.0 Arm B mean "
+             f"P={FROZEN_V50_B_P50:.15f} W={FROZEN_V50_B_W50:.15f}, "
+             f"seed 7 P={FROZEN_V50_B_P7_050:.15f} "
+             f"W={FROZEN_V50_B_W7_050:.15f}.")
+    print(f"Regression gate 8 OK: pooled-threshold run reproduces frozen "
+          f"v0.5.0 Arm B (mean P={p8:.6f} W={w8:.6f}; seed 7 "
+          f"P={p8_7:.6f} W={w8_7:.6f}).")
+
+    with open("results_projection_v0.10.0_data.json", "w") as f:
+        json.dump(data, f, indent=1, sort_keys=True)
+    print(f"Projection v0.10.0 run done: {len(data)} runs.")
+
+    # --- Regression gate 6, on the Phase 1 data. ---
+    p7u = data[f"empathy|7|{MAIN_SRC}|{0.20}|g0.0|c1|s1|mU"]["P"]
+    w7u = data[f"empathy|7|{MAIN_SRC}|{0.20}|g0.0|c1|s1|mU"]["W"]
+    if (abs(p7u - FROZEN_P7_SPOOKY) > 1e-12
+            or abs(w7u - FROZEN_W7_SPOOKY) > 1e-12):
+        fail(f"gate 6a: ungated seed 7 at 0.20 gives P={p7u:.15f} "
+             f"W={w7u:.15f}, frozen v0.4.0 ungated "
+             f"P={FROZEN_P7_SPOOKY:.15f} W={FROZEN_W7_SPOOKY:.15f}.")
+    print(f"Regression gate 6a OK: ungated seed 7 at 0.20 reproduces "
+          f"frozen v0.4.0 ungated (P={p7u:.6f} W={w7u:.6f}).")
+    p50u = get("empathy", MAIN_SRC, 0.50, "P", cascade=True, spooky=True,
+               mode="U")
+    w50u = get("empathy", MAIN_SRC, 0.50, "W", cascade=True, spooky=True,
+               mode="U")
+    if (abs(p50u - FROZEN_V40_UNGATED_P50) > 1e-12
+            or abs(w50u - FROZEN_V40_UNGATED_W50) > 1e-12):
+        fail(f"gate 6b: ungated 10-seed mean at 0.50 gives "
+             f"P={p50u:.15f} W={w50u:.15f}, frozen v0.4.0 "
+             f"P={FROZEN_V40_UNGATED_P50:.15f} "
+             f"W={FROZEN_V40_UNGATED_W50:.15f}.")
+    print(f"Regression gate 6b OK: ungated 10-seed mean at 0.50 reproduces "
+          f"frozen v0.4.0 (P={p50u:.6f} W={w50u:.6f}).")
+    p50f = get("blind", MAIN_SRC, 0.50, "P", cascade=True, spooky=True,
+               mode="F")
+    w50f = get("blind", MAIN_SRC, 0.50, "W", cascade=True, spooky=True,
+               mode="F")
+    if (abs(p50f - FROZEN_V80_F_P50) > 1e-12
+            or abs(w50f - FROZEN_V80_F_W50) > 1e-12):
+        fail(f"gate 6c: F 10-seed mean at 0.50 gives P={p50f:.15f} "
+             f"W={w50f:.15f}, frozen v0.8.0 F "
+             f"P={FROZEN_V80_F_P50:.15f} W={FROZEN_V80_F_W50:.15f}.")
+    print(f"Regression gate 6c OK: F 10-seed mean at 0.50 reproduces "
+          f"frozen v0.8.0 F (P={p50f:.6f} W={w50f:.6f}).")
+
+    # --- Helpers. ---
+    def p_mean(mode, s_w):
+        return get(cond_of(mode), MAIN_SRC, s_w, "P", cascade=True,
+                   spooky=True, mode=mode)
+
+    def pw(mode, s_w):
+        return get(cond_of(mode), MAIN_SRC, s_w, "P+W", cascade=True,
+                   spooky=True, mode=mode)
+
+    def w_mean(mode, s_w):
+        return get(cond_of(mode), MAIN_SRC, s_w, "W", cascade=True,
+                   spooky=True, mode=mode)
+
+    def l_mean(mode, s_w):
+        return get(cond_of(mode), MAIN_SRC, s_w, "L", cascade=True,
+                   spooky=True, mode=mode)
+
+    def rate_mean(mode, s_w):
+        return get(cond_of(mode), MAIN_SRC, s_w, "eureka_rate",
+                   cascade=True, spooky=True, mode=mode)
+
+    def p_seeds(mode, s_w):
+        return [data[f"{cond_of(mode)}|{seed}|{MAIN_SRC}|{s_w}|g0.0|c1|s1"
+                     f"|m{mode}"]["P"] for seed in SEEDS]
+
+    def l_seeds(mode, s_w):
+        return [data[f"{cond_of(mode)}|{seed}|{MAIN_SRC}|{s_w}|g0.0|c1|s1"
+                     f"|m{mode}"]["L"] for seed in SEEDS]
+
+    def boost_diag(mode, s_w):
+        qs_min = min(data[f"{cond_of(mode)}|{seed}|{MAIN_SRC}|{s_w}"
+                          f"|g0.0|c1|s1|m{mode}"]["boost_q_min"]
+                     for seed in SEEDS)
+        qs_max = max(data[f"{cond_of(mode)}|{seed}|{MAIN_SRC}|{s_w}"
+                          f"|g0.0|c1|s1|m{mode}"]["boost_q_max"]
+                     for seed in SEEDS)
+        mults = [data[f"{cond_of(mode)}|{seed}|{MAIN_SRC}|{s_w}"
+                      f"|g0.0|c1|s1|m{mode}"]["boost_mean_mult"]
+                 for seed in SEEDS]
+        return qs_min, qs_max, mean(mults)
+
+    def w_seeds(mode, s_w):
+        return [data[f"{cond_of(mode)}|{seed}|{MAIN_SRC}|{s_w}|g0.0|c1|s1"
+                     f"|m{mode}"]["W"] for seed in SEEDS]
+
+    def pearson(xs, ys):
+        """Pearson correlation, pure function (diagnostic only)."""
+        n = len(xs)
+        mx = sum(xs) / n
+        my = sum(ys) / n
+        num = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+        den = (sum((x - mx) ** 2 for x in xs)
+               * sum((y - my) ** 2 for y in ys)) ** 0.5
+        return num / den if den > 0 else None
+
+    # --- Judged claims. ---
+    t1 = p_mean("H15", 0.50) - p_mean("U", 0.50) >= 0.05
+    t2 = pw("H15", 0.50) - pw("U", 0.50) >= 0.03
+    t3 = w_mean("H15", 0.50) - FROZEN_V90_H_W50 >= 0.03
+    t4 = pw("H10", 0.50) - pw("U", 0.50) >= 0.03
+    t5 = max(p_mean("H15", 0.50), p_mean("H10", 0.50)) >= 0.65
+    t6 = (w_mean("H10", 0.50) - w_mean("H15", 0.50) >= 0.02
+          and w_mean("H15", 0.50) - w_mean("H", 0.50) >= 0.02)
+    p_u = {s: p_mean("U", s) for s in FINE_GRID}
+    p_f = {s: p_mean("F", s) for s in FINE_GRID}
+    p_h = {s: p_mean("H", s) for s in FINE_GRID}
+    p_h15 = {s: p_mean("H15", s) for s in FINE_GRID}
+    p_h10 = {s: p_mean("H10", s) for s in FINE_GRID}
+    cliff_u, br_u = cliff_of(p_u, FINE_GRID)
+    cliff_f, br_f = cliff_of(p_f, FINE_GRID)
+    cliff_h, br_h = cliff_of(p_h, FINE_GRID)
+    cliff_h15, br_h15 = cliff_of(p_h15, FINE_GRID)
+    cliff_h10, br_h10 = cliff_of(p_h10, FINE_GRID)
+
+    print("\nP/W/P+W/L per sigma_w (spooky+blend, cascades ON):")
+    print("sigma_w | mode | P | W | P+W | L | D_src | chain | rate")
+    for s_w in GRID:
+        for mode in ("U", "F", "H", "H15", "H10"):
+            cm = get(cond_of(mode), MAIN_SRC, s_w, "chain_mean",
+                     cascade=True, spooky=True, mode=mode)
+            cm_s = f"{cm:.3f}" if cm is not None else "none"
+            print(f"{s_w:.2f} | {mode:4s} | "
+                  f"{p_mean(mode, s_w):.3f} | "
+                  f"{w_mean(mode, s_w):.3f} | "
+                  f"{pw(mode, s_w):.3f} | "
+                  f"{l_mean(mode, s_w):.3f} | "
+                  f"{get(cond_of(mode), MAIN_SRC, s_w, 'd_src_mean', cascade=True, spooky=True, mode=mode):.4f} | "
+                  f"{cm_s} | "
+                  f"{get(cond_of(mode), MAIN_SRC, s_w, 'eureka_rate', cascade=True, spooky=True, mode=mode):.2f}")
+    print("\nPer-seed P at 0.50 (seed order 7, 21, 42, 3, 11, 13, 17, "
+          "23, 29, 31):")
+    for mode in ("U", "F", "H", "H15", "H10"):
+        ps = p_seeds(mode, 0.50)
+        print(f"  {mode}: {[round(x, 3) for x in ps]} "
+              f"({sum(1 for x in ps if x >= 0.60)}/10 >= 0.60)")
+    print("\nPer-seed W at 0.50 (same seed order):")
+    for mode in ("U", "F", "H", "H15", "H10"):
+        ws = w_seeds(mode, 0.50)
+        print(f"  {mode}: {[round(x, 3) for x in ws]}")
+    print("\nPer-seed L at 0.50 (same seed order):")
+    for mode in ("U", "F", "H", "H15", "H10"):
+        ls = l_seeds(mode, 0.50)
+        print(f"  {mode}: {[round(x, 3) for x in ls]}")
+    print("\nLock L gap (arm - U) per sigma_w:")
+    for s_w in GRID:
+        print(f"  {s_w:.2f}: H-U {l_mean('H', s_w) - l_mean('U', s_w):+.3f} "
+              f"H15-U {l_mean('H15', s_w) - l_mean('U', s_w):+.3f} "
+              f"H10-U {l_mean('H10', s_w) - l_mean('U', s_w):+.3f} "
+              f"(U {l_mean('U', s_w):.3f}, F {l_mean('F', s_w):.3f}, "
+              f"H {l_mean('H', s_w):.3f}, "
+              f"H15 {l_mean('H15', s_w):.3f}, "
+              f"H10 {l_mean('H10', s_w):.3f})")
+    print("\nEureka rate gap (arm - F) per sigma_w:")
+    for s_w in GRID:
+        print(f"  {s_w:.2f}: H-F {rate_mean('H', s_w) - rate_mean('F', s_w):+.2f} "
+              f"H15-F {rate_mean('H15', s_w) - rate_mean('F', s_w):+.2f} "
+              f"H10-F {rate_mean('H10', s_w) - rate_mean('F', s_w):+.2f} "
+              f"(U {rate_mean('U', s_w):.2f}, F {rate_mean('F', s_w):.2f}, "
+              f"H {rate_mean('H', s_w):.2f}, "
+              f"H15 {rate_mean('H15', s_w):.2f}, "
+              f"H10 {rate_mean('H10', s_w):.2f})")
+    for mode in ("H", "H15", "H10"):
+        qmin, qmax, mult = boost_diag(mode, 0.50)
+        print(f"\nBoost diagnostics for {mode} at 0.50: q range across "
+              f"seeds [{qmin:.3f}, {qmax:.3f}], mean targeted "
+              f"multiplier {mult:.6f} (1.5 by construction).")
+    print(f"\nCliffs (P crosses 0.60 downward, interpolated): "
+          f"U {cliff_u:.3f} {br_u}, F {cliff_f:.3f} {br_f}, "
+          f"H {cliff_h:.3f} {br_h}, H15 {cliff_h15:.3f} {br_h15}, "
+          f"H10 {cliff_h10:.3f} {br_h10}. "
+          f"Frozen ungated cliff {FROZEN_V40_CLIFF_U:.3f}; "
+          f"frozen F cliff {FROZEN_V80_F_CLIFF:.3f}; "
+          f"frozen H cliff {FROZEN_V90_H_CLIFF:.3f}.")
+    print("\nPer-seed lock-gain / P-gain correlation at 0.50 (diagnostic):")
+    for mode in ("H", "H15", "H10"):
+        dl = [l - u for l, u in zip(l_seeds(mode, 0.50),
+                                    l_seeds("U", 0.50))]
+        dp = [p - u for p, u in zip(p_seeds(mode, 0.50),
+                                    p_seeds("U", 0.50))]
+        print(f"  {mode}: r = {pearson(dl, dp):.4f} "
+              f"(all {sum(1 for x in dl if x > 0)}/10 dL positive, "
+              f"{sum(1 for x in dp if x > 0)}/10 dP positive)")
+
+    print("\nScoreboard (bars frozen in prereg_v0.10.0.md):")
+    print(f"T1 H15-ungated P at 0.50 >= +0.05: "
+          f"{p_mean('H15', 0.50):.3f} - {p_mean('U', 0.50):.3f} = "
+          f"{p_mean('H15', 0.50) - p_mean('U', 0.50):+.3f}"
+          f" -> {'PASS' if t1 else 'FAIL'}")
+    print(f"T2 H15-ungated P+W at 0.50 >= +0.03: "
+          f"{pw('H15', 0.50):.3f} - {pw('U', 0.50):.3f} = "
+          f"{pw('H15', 0.50) - pw('U', 0.50):+.3f}"
+          f" -> {'PASS' if t2 else 'FAIL'}")
+    print(f"T3 H15 W at 0.50 - frozen H W >= +0.03: "
+          f"{w_mean('H15', 0.50):.3f} - {FROZEN_V90_H_W50:.3f} = "
+          f"{w_mean('H15', 0.50) - FROZEN_V90_H_W50:+.3f}"
+          f" -> {'PASS' if t3 else 'FAIL'}")
+    print(f"T4 H10-ungated P+W at 0.50 >= +0.03: "
+          f"{pw('H10', 0.50):.3f} - {pw('U', 0.50):.3f} = "
+          f"{pw('H10', 0.50) - pw('U', 0.50):+.3f}"
+          f" -> {'PASS' if t4 else 'FAIL'}")
+    print(f"T5 best smaller-A P at 0.50 >= 0.65: "
+          f"max({p_mean('H15', 0.50):.3f}, {p_mean('H10', 0.50):.3f}) = "
+          f"{max(p_mean('H15', 0.50), p_mean('H10', 0.50)):.3f}"
+          f" -> {'PASS' if t5 else 'FAIL'}")
+    print(f"T6 W rises with falling A at 0.50, each step >= +0.02: "
+          f"H10-H15 {w_mean('H10', 0.50) - w_mean('H15', 0.50):+.3f}, "
+          f"H15-H {w_mean('H15', 0.50) - w_mean('H', 0.50):+.3f}"
+          f" -> {'PASS' if t6 else 'FAIL'}")
+    n_pass = sum([t1, t2, t3, t4, t5, t6])
+    print(f"\nScore: {n_pass}/6 claims PASS.")
+
+
+if __name__ == "__main__":
+    main()
