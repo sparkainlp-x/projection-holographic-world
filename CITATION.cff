@@ -8,7 +8,7 @@ authors:
     orcid: https://orcid.org/0009-0000-9778-5374
     affiliation: Spark AI NLP
 title: "Projection Holographic World — Stabilize, Then Project"
-version: 0.6.0
+version: 0.7.0
 date-released: 2026-12-08
 license: AGPL-3.0-only
 abstract: >-
@@ -114,7 +114,29 @@ abstract: >-
   the time average. The prereg's decision rule therefore fires:
   gating is dead in this toy, five gate designs having lost to the
   time average, and the arc moves on to a different mechanism
-  (continuous amplitude modulation by D, not built here). Classical
+  (continuous amplitude modulation by D, not built here). v0.7.0
+  (measured 2026-12-08, 322 runs, 0/6 claims PASS) adds continuous
+  amplitude modulation by D, with NO gate and NO OFF ticks: the drive
+  is scaled continuously by the source's current clarity — M1: drive
+  proportional to D / mean_D[seed] (linear, mean-preserving, realized
+  contrast 1.036); M2: drive proportional to 2 times the rank of D
+  within the seed's own calibration distribution (mean-preserving,
+  realized contrast 3.000, weights 0.0007-1.9993). The mean drive is
+  1.000000 for both variants at every sigma_w. M1 is a perfect null:
+  P at 0.50 is 0.584 vs 0.584 ungated (+0.000), the cliff is 0.478
+  for both, and per-seed P differs by at most 0.001. M2 loses to
+  ungated by 0.013 at 0.50 (0.571 vs 0.584) — its mean P 0.5707
+  reproduces the per-seed gate Arm P's frozen 0.5709 to within
+  0.00014. Two different mechanisms for concentrating the drive into
+  clear moments land on the same P: the world does not distinguish a
+  hard gate from a continuous weight; what matters is the
+  time-distribution of the drive, and any concentration costs
+  ~0.013. The prereg's decision rule fires again: weighting is dead
+  in this toy, six designs having lost to the time average plus the
+  linear null, and the arc moves on to a different mechanism (driving
+  the world with the source's phases, not its clarity — a direct
+  phase-locked broadcast — or slowing the world, not built here).
+  Classical
   toy only: D, P, W are
   geometric overlaps, not consciousness or experience; "quantum projection"
   is a metaphor; intention, empathy, love, gravity, spooky and hot are

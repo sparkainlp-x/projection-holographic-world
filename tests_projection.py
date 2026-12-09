@@ -5,12 +5,12 @@
 Run: python3 tests_projection.py
 """
 from projection import (D_GATE, D_GATE_PER_SEED, GATE_K, GATE_VAR,
-                        SCALE_B, SCALE_C, SCALE_P,
-                        cascade_sizes_from_events,
+                        MOD_MEAN_PER_SEED, SCALE_B, SCALE_C, SCALE_P,
+                        calibrate_d_distribution, cascade_sizes_from_events,
                         chain_sizes_from_events, d_star_for,
                         drive_multipliers, eureka_rate_in_window,
-                        gate_decision, run_projection, synergy,
-                        window_var)
+                        gate_decision, modulation_weight, run_projection,
+                        synergy, window_var)
 
 # Frozen v0.2.0 values (calibrator results_lever_data.json / reference).
 BOTH_VAR_7_02 = 0.0005219733257178144
@@ -725,6 +725,171 @@ def test_per_seed_gate_determinism():
     print("per-seed gate determinism OK")
 
 
+def test_modulation_weight_linear_synthetic():
+    """M1's weight is D / calibration mean: 1.0 at D == mean, above 1.0
+    when the source is clearer than its mean, below 1.0 when less
+    clear. Pure arithmetic on a synthetic calibration."""
+    calib = {"mean": 0.94, "median": 0.94,
+             "sorted": [0.90, 0.92, 0.94, 0.96, 0.98]}
+    assert abs(modulation_weight("linear", 0.94, calib) - 1.0) < 1e-12
+    assert abs(modulation_weight("linear", 0.98, calib)
+               - 0.98 / 0.94) < 1e-12
+    assert abs(modulation_weight("linear", 0.90, calib)
+               - 0.90 / 0.94) < 1e-12
+    assert modulation_weight("linear", 0.98, calib) > 1.0
+    assert modulation_weight("linear", 0.90, calib) < 1.0
+    print("modulation weight linear synthetic OK")
+
+
+def test_modulation_weight_rank_synthetic():
+    """M2's weight is 2 * midrank: the midrank of a value in a sorted
+    list of n values averages exactly 0.5 over the list, so the mean
+    weight is exactly 1.0; the minimum weight is 2 * 0.5 / n (never
+    zero) and the maximum is 2 * (n - 0.5) / n (never above 2)."""
+    dist = [i / 100.0 for i in range(101)]
+    calib = {"mean": 0.5, "median": 0.5, "sorted": dist}
+    assert abs(modulation_weight("rank", 0.0, calib)
+               - 2.0 * 0.5 / 101) < 1e-12
+    assert abs(modulation_weight("rank", 1.0, calib)
+               - 2.0 * 100.5 / 101) < 1e-12
+    assert abs(modulation_weight("rank", 0.5, calib) - 1.0) < 1e-12
+    ranks = [modulation_weight("rank", v, calib) / 2.0 for v in dist]
+    assert abs(sum(ranks) / len(ranks) - 0.5) < 1e-12
+    assert all(0.0 < modulation_weight("rank", v, calib) < 2.0
+               for v in dist)
+    print("modulation weight rank synthetic OK")
+
+
+def test_modulation_mean_drive_preserved():
+    """On the real seed-7 calibration series, the mean linear weight
+    and the mean rank weight are both exactly 1.0 (within 1e-12) — the
+    mean drive is A for both variants, by construction. This is the
+    wiring check for the modulation budget."""
+    calib = calibrate_d_distribution(7, 0.20)
+    d = calib["sorted"]
+    lin = [modulation_weight("linear", v, calib) for v in d]
+    rnk = [modulation_weight("rank", v, calib) for v in d]
+    assert abs(sum(lin) / len(lin) - 1.0) < 1e-12, sum(lin) / len(lin)
+    assert abs(sum(rnk) / len(rnk) - 1.0) < 1e-12, sum(rnk) / len(rnk)
+    print("modulation mean drive preserved OK")
+
+
+def test_modulation_rank_contrast():
+    """On the real seed-7 calibration series, the rank weight above the
+    median averages 1.5 and below it 0.5 — a 3.0x contrast — while the
+    linear weight above vs below the median is only ~1.04x. The
+    contrast difference between the variants is real, not assumed."""
+    calib = calibrate_d_distribution(7, 0.20)
+    d = calib["sorted"]
+    med = calib["median"]
+    hi_r = [modulation_weight("rank", v, calib) for v in d if v >= med]
+    lo_r = [modulation_weight("rank", v, calib) for v in d if v < med]
+    assert abs(sum(hi_r) / len(hi_r) - 1.5) < 1e-12
+    assert abs(sum(lo_r) / len(lo_r) - 0.5) < 1e-12
+    hi_l = [modulation_weight("linear", v, calib) for v in d if v >= med]
+    lo_l = [modulation_weight("linear", v, calib) for v in d if v < med]
+    ratio = (sum(hi_l) / len(hi_l)) / (sum(lo_l) / len(lo_l))
+    assert 1.0 < ratio < 1.10, ratio
+    print("modulation rank contrast OK")
+
+
+def test_modulation_constant_weight_reproduces_ungated():
+    """Each variant with its weight frozen to a constant 1.0 (override)
+    reproduces the ungated run exactly (P/W within 1e-12) — the
+    modulation code path is an exact no-op at constant weight. This is
+    regression gate 9 as a unit test, on seed 7 at the main condition."""
+    u = run_projection(7, 0.20, 0.20, "empathy", cascade=True, spooky=True)
+    for variant in ("linear", "rank"):
+        r = run_projection(7, 0.20, 0.20, "empathy", cascade=True,
+                           spooky=True, mod_mode=variant,
+                           mod_override=1.0)
+        assert abs(r["P"] - u["P"]) < 1e-12, (variant, r["P"], u["P"])
+        assert abs(r["W"] - u["W"]) < 1e-12, (variant, r["W"], u["W"])
+        assert abs(r["P"] - V030_P7_SPOOKY) < 1e-12
+        assert abs(r["W"] - V030_W7_SPOOKY) < 1e-12
+    print("modulation constant weight reproduces ungated OK")
+
+
+def test_modulation_determinism():
+    """Two identical modulated runs give identical P/W series (and
+    identical modulation diagnostics)."""
+    calib = calibrate_d_distribution(7, 0.20)
+    a = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                       spooky=True, mod_mode="rank", mod_calib=calib)
+    b = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                       spooky=True, mod_mode="rank", mod_calib=calib)
+    assert a["p_series"] == b["p_series"]
+    assert a["w_series"] == b["w_series"]
+    assert a["mod_mean_weight"] == b["mod_mean_weight"]
+    assert a["chain_sizes"] == b["chain_sizes"]
+    print("modulation determinism OK")
+
+
+def test_modulation_changes_world():
+    """Modulation actually does something: the M2 run's P differs from
+    the ungated run's P by more than 1e-9 at sigma_w 0.50, and its mean
+    weight is 1.000 (within 1e-9) — the drive budget is preserved while
+    the world changes."""
+    calib = calibrate_d_distribution(7, 0.20)
+    u = run_projection(7, 0.20, 0.50, "empathy", cascade=True, spooky=True)
+    r = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                       spooky=True, mod_mode="rank", mod_calib=calib)
+    assert abs(r["P"] - u["P"]) > 1e-9, (r["P"], u["P"])
+    assert abs(r["mod_mean_weight"] - 1.0) < 1e-9, r["mod_mean_weight"]
+    assert 0.0 < r["mod_weight_min"] < r["mod_weight_max"] <= 2.0
+    print("modulation changes world OK")
+
+
+def test_modulation_requires_calibration():
+    """mod_mode without a calibration (and without an override) raises
+    ValueError, and an unknown mod_mode raises ValueError."""
+    try:
+        run_projection(7, 0.20, 0.20, "empathy", mod_mode="linear")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("linear without calib did not raise")
+    try:
+        run_projection(7, 0.20, 0.20, "empathy", mod_mode="loud")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unknown mod_mode did not raise")
+    print("modulation requires calibration OK")
+
+
+def test_calibration_reproduces_frozen_means():
+    """The calibration helper reproduces the frozen per-seed means
+    (MOD_MEAN_PER_SEED) and medians (D_GATE_PER_SEED) within 1e-12,
+    and every seed's minimum D is above 0.8 — so M1's weight is
+    always positive and no clamp is needed. Checked on seeds 7 and
+    13 (the lowest minimum D)."""
+    for seed in (7, 13):
+        c = calibrate_d_distribution(seed, 0.20)
+        assert abs(c["mean"] - MOD_MEAN_PER_SEED[seed]) < 1e-12, (
+            seed, c["mean"])
+        assert abs(c["median"] - D_GATE_PER_SEED[seed]) < 1e-12, (
+            seed, c["median"])
+        assert c["min"] > 0.8, (seed, c["min"])
+        assert len(c["sorted"]) == 1500
+    print("calibration reproduces frozen means OK")
+
+
+def test_modulation_weights_positive():
+    """M1's weight is D / mean with D > 0 on every calibration tick,
+    so the weight is always positive: min linear weight over the
+    seed-13 calibration series (the lowest min D, 0.8125) is above
+    0.8, and the min rank weight is 2 * 0.5 / 1500 > 0."""
+    calib = calibrate_d_distribution(13, 0.20)
+    lin = [modulation_weight("linear", v, calib)
+           for v in calib["sorted"]]
+    assert min(lin) > 0.8, min(lin)
+    rnk = [modulation_weight("rank", v, calib)
+           for v in calib["sorted"]]
+    assert min(rnk) > 0.0 and min(rnk) < 0.001
+    print("modulation weights positive OK")
+
+
 if __name__ == "__main__":
     test_reference_loads()
     test_determinism()
@@ -774,4 +939,14 @@ if __name__ == "__main__":
     test_pooled_threshold_reproduces_arm_b()
     test_per_seed_unstarves_seed_42()
     test_per_seed_gate_determinism()
-    print("48/48 tests pass")
+    test_modulation_weight_linear_synthetic()
+    test_modulation_weight_rank_synthetic()
+    test_modulation_mean_drive_preserved()
+    test_modulation_rank_contrast()
+    test_modulation_constant_weight_reproduces_ungated()
+    test_modulation_determinism()
+    test_modulation_changes_world()
+    test_modulation_requires_calibration()
+    test_calibration_reproduces_frozen_means()
+    test_modulation_weights_positive()
+    print("58/58 tests pass")

@@ -53,6 +53,37 @@ parameters, in Jean's words:
   current D is above the seed's OWN median D (0.898–0.965 across
   seeds), so every seed broadcasts on ~50% of ticks and no seed is
   starved. A gate threshold is not attention or awareness.
+- **Modulation** = continuous amplitude modulation by D (v0.7.0): NO
+  gate, NO OFF ticks. The final per-site drive is scaled continuously
+  by the source's current clarity — M1: drive ∝ D / mean_D[seed]
+  (linear, weak contrast ~1.04x above vs below the median); M2:
+  drive ∝ 2 × rank of D within the seed's own calibration
+  distribution (full contrast, 3.0x). The time-averaged drive is A
+  exactly for both. A modulation weight is not attention or
+  awareness, and not a volume knob on a real sound.
+
+## Headline result (v0.7.0, measured 2026-12-08, 0/6 claims PASS)
+
+- **The linear weight is a perfect null** (O1 FAIL, exactly zero):
+  M1 changes P by +0.000 at 0.50 (0.584 vs 0.584) and by at most
+  0.001 on every seed — a ±6% wobble around 1.0 that the world does
+  not notice. The cliff is identical to the third decimal (0.478).
+  A 1.036x contrast buys 0.000.
+- **The rank weight costs exactly what the best gate cost** (O2 FAIL,
+  O3 FAIL): M2 loses to ungated by 0.013 at 0.50 (0.571 vs 0.584),
+  with mean P 0.5707 against the per-seed gate Arm P's frozen 0.5709
+  — a difference of 0.00014. Two different mechanisms for
+  concentrating the drive into clear moments land on the same P. The
+  world does not distinguish them: any distribution that puts more
+  drive on clear moments and less on unclear ones costs ~0.013,
+  whether the less-clear moments get zero or half.
+- **Weighting is dead in this toy** (decision rule fires): six designs
+  have now lost to the time average — five gates and the rank weight
+  — plus the linear weight, which is a null, not a loss. The next
+  mechanism is a different one — driving the world with the source's
+  PHASES, not its clarity (a direct phase-locked broadcast), or
+  slowing the world so it follows the clear spells instead of
+  averaging them away — and it is v0.8.0, not built here.
 
 ## Headline result (v0.6.0, measured 2026-12-08, 1/6 claims PASS)
 
@@ -207,22 +238,28 @@ to steadiness at the same duty, because the pooled threshold starves
 low-D* seeds. The per-seed D-level gate (v0.6.0) did not rescue it
 either: it fixed the starvation (seed 42: 0.021 → 0.517) and still
 lost to ungated by 0.013, missing its own comparison bar by 0.001 —
-so the decision rule fires and gating is dead in this toy. The sharp
-next experiment is a DIFFERENT mechanism: continuous amplitude
-modulation by D, with no ON/OFF gate at all, so the world always
-receives something and clearer moments receive more. That is v0.7.0,
-not built here.
+so the decision rule fires and gating is dead in this toy. The
+continuous amplitude modulation (v0.7.0) did not rescue it either:
+the linear weight is a perfect null (+0.000 at 0.50, cliff identical
+to the third decimal) and the rank weight costs exactly what the best
+gate cost (−0.013, mean P 0.5707 vs Arm P's frozen 0.5709) — so the
+decision rule fires again and weighting is dead in this toy. The sharp
+next experiment is a DIFFERENT mechanism: driving the world with the
+source's PHASES, not its clarity (a direct phase-locked broadcast),
+or slowing the world so it follows the clear spells instead of
+averaging them away. That is v0.8.0, not built here.
 
 ## How to run
 
 ```sh
-python3 tests_projection.py   # 48/48 tests (stdlib only)
+python3 tests_projection.py   # 58/58 tests (stdlib only)
 python3 run_projection.py     # v0.1.0: 210 runs, ~45 s; judges C1-C7
 python3 run_projection_v0.2.0.py  # v0.2.0: 250 runs, ~77 s; judges G1-G6
 python3 run_projection_v0.3.0.py  # v0.3.0: 170 runs, ~45 s; judges H1-H6
 python3 run_projection_v0.4.0.py  # v0.4.0: 231 runs, ~88 s; judges K1-K6
 python3 run_projection_v0.5.0.py  # v0.5.0: 471 runs, ~3m10 s; judges M1-M6
 python3 run_projection_v0.6.0.py  # v0.6.0: 322 runs, ~2m07 s; judges N1-N6
+python3 run_projection_v0.7.0.py  # v0.7.0: 322 runs, ~2m20 s; judges O1-O6
 ```
 
 `run_projection.py` aborts before judging if the regression gate fails:
@@ -241,6 +278,10 @@ gated seed-7 P/W at sigma_w 0.50. `run_projection_v0.6.0.py` adds an
 eighth gate: the per-seed gate run with a POOLED threshold (d_gate =
 D_GATE, scale 2.0) reproduces the frozen v0.5.0 Arm B values
 (10-seed mean and seed-7 P/W at sigma_w 0.50).
+`run_projection_v0.7.0.py` adds a ninth gate: each modulation variant
+with its weight frozen to a constant 1.0 (linear: D replaced by its
+calibration mean; rank: rank replaced by 0.5) reproduces the frozen
+v0.3.0 spooky P/W for seed 7.
 Targets D* come from `frozen_reference.json`, the frozen v0.1.0 Phase 1
 reference, never re-measured.
 
@@ -264,7 +305,10 @@ current overlap D, "the per-seed D-level gate" is a threshold on each
 seed's own median overlap D — none is attention or awareness.
 "Budget-preserving" means the drive is scaled by 1/calibration duty
 when the gate is ON, so the time-averaged drive equals A only when the
-realized duty equals the calibration duty. "World" is a second ring of
+realized duty equals the calibration duty. "Amplitude modulation" is a
+continuous drive weight from the source's current overlap D (linear in
+D, or the rank of D within the seed's own distribution) — not attention
+or awareness, and not a volume knob on a real sound. "World" is a second ring of
 oscillators, not a place. No claim about real minds, brains, or living
 organisms.
 
@@ -276,6 +320,7 @@ organisms.
 - `prereg_v0.4.0.md` — frozen v0.4.0 claims and bars (before measurement).
 - `prereg_v0.5.0.md` — frozen v0.5.0 claims and bars (before measurement).
 - `prereg_v0.6.0.md` — frozen v0.6.0 claims and bars (before measurement).
+- `prereg_v0.7.0.md` — frozen v0.7.0 claims and bars (before measurement).
 - `projection.py` — source + world simulator (source bit-identical to
   calibrator v0.2.0 at gamma 0, cascades off).
 - `run_projection.py` — v0.1.0 runner + judge, with the regression gate.
@@ -284,7 +329,8 @@ organisms.
 - `run_projection_v0.4.0.py` — v0.4.0 runner + judge, with all four gates.
 - `run_projection_v0.5.0.py` — v0.5.0 runner + judge, with all seven gates.
 - `run_projection_v0.6.0.py` — v0.6.0 runner + judge, with all eight gates.
-- `tests_projection.py` — 48/48 tests.
+- `run_projection_v0.7.0.py` — v0.7.0 runner + judge, with all nine gates.
+- `tests_projection.py` — 58/58 tests.
 - `frozen_reference.json` — frozen v0.1.0 Phase 1 D* values.
 - `results_projection.md` — v0.1.0 measured results and reading (5/7).
 - `results_projection_data.json` — v0.1.0 per-run summaries (210 runs).
@@ -314,6 +360,11 @@ organisms.
 - `results_projection_v0.6.0_data.json` — v0.6.0 per-run summaries
   (322 runs).
 - `results_projection_v0.6.0_raw.txt` — console output of the v0.6.0 run.
+- `results_projection_v0.7.0.md` — v0.7.0 measured results and reading
+  (0/6).
+- `results_projection_v0.7.0_data.json` — v0.7.0 per-run summaries
+  (322 runs).
+- `results_projection_v0.7.0_raw.txt` — console output of the v0.7.0 run.
 
 Built on: [self-observing-calibrator](https://github.com/sparkainlp-x/self-observing-calibrator)
 (v0.2.0) and [consciousness-waves-membrane](https://github.com/sparkainlp-x/consciousness-waves-membrane)

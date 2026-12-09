@@ -33,6 +33,20 @@ v0.3.0 adds (see prereg_v0.3.0.md):
              (source sigma stays 0.20); the world is heated, not the
              source.
 
+v0.7.0 adds (see prereg_v0.7.0.md):
+  modulation - continuous amplitude modulation by D: NO gate. The
+             final per-site drive is scaled continuously by the
+             source's current clarity — M1: drive ∝ D / mean_D[seed]
+             (linear, weak contrast ~1.04x); M2: drive ∝ 2 * midrank
+             of D within the seed's own calibration distribution
+             (full contrast, 3.0x above vs below the median). The
+             time-averaged drive is A exactly for both (the projection
+             window IS the calibration window and gamma = 0). The
+             weight is never zero. Calibration is deterministic:
+             calibrate_d_distribution(seed) recomputes the source-only
+             D series; its medians reproduce D_GATE_PER_SEED and its
+             means reproduce MOD_MEAN_PER_SEED.
+
 v0.6.0 adds (see prereg_v0.6.0.md):
   per_seed - per-seed D-level gate: the drive is ON only while the
              source's CURRENT D is above the seed's OWN median D
@@ -123,6 +137,17 @@ D_GATE_PER_SEED = {  # frozen per-seed median D (source-only
     17: 0.9545942238782812, 23: 0.9543689478384958,
     29: 0.9554566440699076, 31: 0.9497977700987719}
 SCALE_P = 2.0  # budget-preserving scale, Arm P: 1 / 0.500 (per-seed duty)
+MOD_MEAN_PER_SEED = {  # frozen per-seed mean D (source-only
+    # calibration, same method and window as D_GATE_PER_SEED but the
+    # MEAN, not the median; prereg_v0.7.0.md). M1's divisor: the drive
+    # weight at tick t is D(t) / MOD_MEAN_PER_SEED[seed], so the
+    # time-averaged drive is A exactly (the projection window IS the
+    # calibration window and the source trajectory is identical).
+    7: 0.9316769138085436, 21: 0.9549047719249402,
+    42: 0.8990500375556314, 3: 0.9621595222541833,
+    11: 0.9307713667032005, 13: 0.9136043136792679,
+    17: 0.9482641234382758, 23: 0.9522737529456582,
+    29: 0.9537951531175767, 31: 0.9477278172754876}
 
 _REF_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "frozen_reference.json")
@@ -246,6 +271,29 @@ def window_var(window):
     return sum((x - m) ** 2 for x in window) / n
 
 
+def modulation_weight(mod_mode, d, mod_calib, override=None):
+    """Continuous drive weight for this tick. Pure function, no RNG.
+
+    mod_mode "linear" (v0.7.0 M1): w = d / mean, where mean is the
+    seed's calibration mean D (mod_calib["mean"]). mod_mode "rank"
+    (v0.7.0 M2): w = 2 * midrank, where midrank = (number of the
+    seed's calibration D-values strictly below d + 0.5) / n, with n =
+    len(mod_calib["sorted"]). The midrank averages exactly 0.5 over
+    the calibration window, so the mean weight is exactly 1.0 and the
+    time-averaged drive is A. override (a float) replaces the weight
+    entirely — used by regression gate 9 (override 1.0 reproduces the
+    ungated drive). Unknown mode raises ValueError."""
+    if override is not None:
+        return override
+    if mod_mode == "linear":
+        return d / mod_calib["mean"]
+    if mod_mode == "rank":
+        dist = mod_calib["sorted"]
+        below = bisect.bisect_left(dist, d)
+        return 2.0 * (below + 0.5) / len(dist)
+    raise ValueError(f"unknown mod_mode {mod_mode!r}")
+
+
 def gate_decision(gate_mode, d, d_window, gate_k, gate_var, d_gate):
     """Whether the projection drive is ON at this tick. Pure function,
     no RNG. gate_mode "variance": ON while the variance of D over the
@@ -264,7 +312,8 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
                    a_overwrite=None, gamma=0.0, cascade=False,
                    spooky=False, gated=False, gate_k=GATE_K,
                    gate_var=None, gate_mode="variance", d_gate=None,
-                   gate_scale=1.0):
+                   gate_scale=1.0, mod_mode=None, mod_calib=None,
+                   mod_override=None):
     """One projection run. Returns P/W means and variances over the measure
     window, the source D mean/var over the calibrator measure window
     (ticks >= TRANSIENT), the P/W series, and (v0.2.0/v0.3.0) cascade
@@ -299,6 +348,25 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
     the run reproduces the ungated trajectory exactly. gated = True
     requires gate_var (a float) for mode "variance" and d_gate (a
     float) for mode "d_level"; otherwise ValueError.
+    mod_mode (v0.7.0): continuous amplitude modulation by D — NO gate.
+    "linear" (M1): the final per-site drive is multiplied by
+    D(t) / mod_calib["mean"]; "rank" (M2): multiplied by
+    2 * midrank of D(t) within mod_calib["sorted"]. The weight uses
+    D(t) computed at the start of the tick, applies after empathy
+    allocation and cascade/spooky multipliers (and after the gate, if
+    one were ever combined with it — v0.7.0 never combines them), and
+    is never zero (M1: D > 0 on every calibration tick; M2: minimum
+    weight 2 * 0.5 / n). The time-averaged drive is A exactly when the
+    projection window is the calibration window (gamma = 0), because
+    the mean linear weight is mean(D)/mean = 1.0 and the mean midrank
+    is 0.5. mod_calib is the dict returned by calibrate_d_distribution
+    for this seed (keys "mean", "median", "sorted"); mod_mode requires
+    mod_calib unless mod_override is given. mod_override (a float)
+    replaces the weight entirely — regression gate 9 runs each variant
+    with override 1.0, which reproduces the ungated drive exactly.
+    The modulation consumes no RNG. Diagnostics: mean weight, mean
+    weight above/below the calibration median, their ratio (realized
+    contrast), and min/max weight over the projection window.
     """
     ref = load_reference()
     if gated and gate_mode == "variance" and gate_var is None:
@@ -307,6 +375,10 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
     if gated and gate_mode == "d_level" and d_gate is None:
         raise ValueError("gated=True with gate_mode='d_level' requires"
                          " d_gate (a float)")
+    if mod_mode is not None and mod_mode not in ("linear", "rank"):
+        raise ValueError(f"unknown mod_mode {mod_mode!r}")
+    if mod_mode is not None and mod_calib is None and mod_override is None:
+        raise ValueError("mod_mode requires mod_calib (or mod_override)")
     rng = random.Random(seed * 1000 + 7)
     obs_rng = random.Random(seed * 1000 + 99)
     wrng = random.Random(seed * 1000 + 777)
@@ -335,6 +407,8 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
     var_on_n = 0
     var_off_sum = 0.0
     var_off_n = 0
+    mod_weights = []  # (weight, D) per projection tick (v0.7.0)
+    mod_ds = []       # D at the same ticks, for the hi/lo split
     events = []  # (tick, site) eureka events, time-ordered
     boost_until = [0] * N  # site j is boosted while t < boost_until[j]
     spooky_until = 0  # global field active while t < spooky_until
@@ -399,6 +473,17 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
                         betas = [b * gate_scale for b in betas]
                 else:
                     betas = [0.0] * N
+            if mod_mode is not None:
+                # continuous amplitude modulation (v0.7.0): the final
+                # per-site drive is scaled by the clarity weight.
+                # No OFF ticks — the weight is never zero. Applied
+                # after the gate, if one were ever combined with it
+                # (v0.7.0 never combines them).
+                wgt = modulation_weight(mod_mode, d, mod_calib,
+                                        mod_override)
+                betas = [b * wgt for b in betas]
+                mod_weights.append(wgt)
+                mod_ds.append(d)
         else:
             betas = [0.0] * N
             kp_w = KP
@@ -472,7 +557,30 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
                    if t <= total - 1 - CASCADE_WINDOW]
     chain_mean = (sum(seed_chains) / len(seed_chains)) if seed_chains else None
     rate = eureka_rate_in_window(events, m0, m1)
-    return {"P": mp, "W": mw_, "P+W": mp + mw_, "varP": vp, "varW": vw,
+    # --- modulation diagnostics (v0.7.0) ---
+    if mod_mode is not None and mod_weights:
+        mwgt = sum(mod_weights) / len(mod_weights)
+        med = mod_calib["median"] if mod_calib is not None else None
+        if med is None:
+            # override-only run: no calibration, so no hi/lo split.
+            w_hi = w_lo = None
+        else:
+            hi = [w for (w, dd) in zip(mod_weights, mod_ds) if dd >= med]
+            lo = [w for (w, dd) in zip(mod_weights, mod_ds) if dd < med]
+            w_hi = sum(hi) / len(hi) if hi else None
+            w_lo = sum(lo) / len(lo) if lo else None
+        mod_diag = {"mod_mean_weight": mwgt,
+                    "mod_weight_hi": w_hi,
+                    "mod_weight_lo": w_lo,
+                    "mod_contrast": ((w_hi / w_lo) if (w_hi is not None
+                                     and w_lo) else None),
+                    "mod_weight_min": min(mod_weights),
+                    "mod_weight_max": max(mod_weights)}
+    else:
+        mod_diag = {"mod_mean_weight": None, "mod_weight_hi": None,
+                    "mod_weight_lo": None, "mod_contrast": None,
+                    "mod_weight_min": None, "mod_weight_max": None}
+    out = {"P": mp, "W": mw_, "P+W": mp + mw_, "varP": vp, "varW": vw,
             "d_src_mean": md, "d_src_var": vd,
             "offset": md - d_star, "p_series": p_series,
             "w_series": w_series, "d_all": d_all,
@@ -491,3 +599,32 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
             "chain_sizes": seed_chains,
             "eureka_rate": rate,
             "n_eurekas_window": len(win_events)}
+    out.update(mod_diag)
+    return out
+
+
+def calibrate_d_distribution(seed, sigma_src=0.20):
+    """Source-only D calibration for one seed (v0.5.0/v0.6.0 method,
+    reused for v0.7.0). Runs the frozen source dynamics (empathy,
+    gamma 0, cascade off — the source trajectory is identical with or
+    without projection since gamma = 0) and returns the D values over
+    ticks TRANSIENT..TRANSIENT+MEASURE-1 (1500 ticks, the projection
+    window) as a dict with mean, median, quartiles, min, max, and the
+    sorted list. Deterministic per seed; no P/W outcome is consulted.
+    The medians reproduce D_GATE_PER_SEED and the pooled median
+    reproduces D_GATE (verified by the v0.7.0 run script before
+    judging)."""
+    r = run_projection(seed, sigma_src, 0.20, "empathy")
+    d = r["d_all"][TRANSIENT:TRANSIENT + MEASURE]
+    s = sorted(d)
+    n = len(s)
+    med = (s[n // 2 - 1] + s[n // 2]) / 2.0
+
+    def _q(q):
+        pos = q * (n - 1)
+        lo = int(pos)
+        frac = pos - lo
+        return s[lo] * (1 - frac) + s[min(lo + 1, n - 1)] * frac
+
+    return {"mean": sum(d) / n, "median": med, "q1": _q(0.25),
+            "q3": _q(0.75), "min": min(d), "max": max(d), "sorted": s}
