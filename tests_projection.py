@@ -1913,6 +1913,144 @@ def test_finer_w_can_sit_above_threshold():
     assert min(r["p_series"]) > 0.9, min(r["p_series"])
     print("finer w can sit above threshold OK")
 
+
+def test_finest_w_one_reproduces_h():
+    """Gate 19 as a unit test: the finest arm run through its own
+    code path with the world step restored to 1.0 reproduces the
+    frozen v0.9.0 hybrid values at sigma_w 0.50 — seed 7 and the
+    10-seed mean — within 1e-12. Proves the W00625 code path is H
+    with only the world step changed."""
+    r = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                       spooky=True, boost_mode="empathy",
+                       world_step=1.0)
+    assert abs(r["P"] - V090_H_P7_050) < 1e-12, r["P"]
+    assert abs(r["W"] - V090_H_W7_050) < 1e-12, r["W"]
+    ps, ws = [], []
+    for seed in (7, 21, 42, 3, 11, 13, 17, 23, 29, 31):
+        rr = run_projection(seed, 0.20, 0.50, "blind", cascade=True,
+                            spooky=True, boost_mode="empathy",
+                            world_step=1.0)
+        ps.append(rr["P"])
+        ws.append(rr["W"])
+    assert abs(sum(ps) / 10 - V090_H_P_MEAN_050) < 1e-12, sum(ps) / 10
+    assert abs(sum(ws) / 10 - V090_H_W_MEAN_050) < 1e-12, sum(ws) / 10
+    print("finest w 1.0 reproduces H OK")
+
+
+def test_ungated_finest_one_reproduces_u():
+    """Gate 19 (ungated half) as a unit test: the ungated-at-w
+    control run through its own code path with the world step
+    restored to 1.0 reproduces the frozen v0.4.0 ungated values —
+    seed 7 at sigma_w 0.20 and the 10-seed mean at sigma_w 0.50 —
+    within 1e-12. Proves the U000625 code path is U with only the
+    world step changed."""
+    r = run_projection(7, 0.20, 0.20, "empathy", cascade=True,
+                       spooky=True, world_step=1.0)
+    assert abs(r["P"] - V030_P7_SPOOKY) < 1e-12, r["P"]
+    assert abs(r["W"] - V030_W7_SPOOKY) < 1e-12, r["W"]
+    ps, ws = [], []
+    for seed in (7, 21, 42, 3, 11, 13, 17, 23, 29, 31):
+        rr = run_projection(seed, 0.20, 0.50, "empathy", cascade=True,
+                            spooky=True, world_step=1.0)
+        ps.append(rr["P"])
+        ws.append(rr["W"])
+    assert abs(sum(ps) / 10 - V040_UNGATED_P_MEAN_050) < 1e-12, (
+        sum(ps) / 10)
+    assert abs(sum(ws) / 10 - V040_UNGATED_W_MEAN_050) < 1e-12, (
+        sum(ws) / 10)
+    print("ungated finest w 1.0 reproduces U OK")
+
+
+def test_finest_w_changes_world():
+    """The world step actually does something at the finest value:
+    at sigma_w 0.50, seed 7, the finest hybrid's P differs from
+    H's by more than 1e-9, and from W0125's by more than 1e-9; the
+    boost normalization is untouched — the mean targeted
+    multiplier is still 1.5 — and the source is identical."""
+    h = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    w00625 = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                            spooky=True, boost_mode="empathy",
+                            world_step=0.00625)
+    w0125 = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           world_step=0.0125)
+    assert abs(w00625["P"] - h["P"]) > 1e-9, (w00625["P"], h["P"])
+    assert abs(w00625["boost_mean_mult"] - 1.5) < 1e-12, (
+        w00625["boost_mean_mult"])
+    assert abs(w00625["d_src_mean"] - h["d_src_mean"]) < 1e-12
+    assert abs(w00625["P"] - w0125["P"]) > 1e-9, (w00625["P"],
+                                                  w0125["P"])
+    print("finest w changes world OK")
+
+
+def test_finest_w_determinism():
+    """Same finest-w run twice gives identical series, lock and
+    chains."""
+    a = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                       spooky=True, boost_mode="empathy",
+                       world_step=0.00625)
+    b = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                       spooky=True, boost_mode="empathy",
+                       world_step=0.00625)
+    assert a["p_series"] == b["p_series"]
+    assert a["w_series"] == b["w_series"]
+    assert a["l_series"] == b["l_series"]
+    assert a["chain_sizes"] == b["chain_sizes"]
+    print("finest w determinism OK")
+
+
+def test_finest_w_source_untouched():
+    """gamma = 0, so the source cannot tell the arms apart: the
+    finest hybrid has identical d_src_mean and d_src_var to H for
+    the same seed."""
+    h = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    r = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                       spooky=True, boost_mode="empathy",
+                       world_step=0.00625)
+    assert abs(r["d_src_mean"] - h["d_src_mean"]) < 1e-12
+    assert abs(r["d_src_var"] - h["d_src_var"]) < 1e-12
+    print("finest w source untouched OK")
+
+
+def test_ungated_finest_changes_world():
+    """The U-at-w = 0.00625 control is a real arm, not a label: at
+    sigma_w 0.50, seed 7, the ungated arm at w = 0.00625 differs from
+    the ungated arm at w = 1.0 by more than 1e-9 on P, and from the
+    ungated arm at w = 0.0125; the source is identical in all three
+    (gamma = 0)."""
+    u = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                       spooky=True)
+    u000625 = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                             spooky=True, world_step=0.00625)
+    u00125 = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                            spooky=True, world_step=0.0125)
+    assert abs(u000625["P"] - u["P"]) > 1e-9, (u000625["P"], u["P"])
+    assert abs(u00125["P"] - u["P"]) > 1e-9, (u00125["P"], u["P"])
+    assert abs(u000625["P"] - u00125["P"]) > 1e-9, (u000625["P"],
+                                                    u00125["P"])
+    for arm in (u000625, u00125):
+        assert abs(arm["d_src_mean"] - u["d_src_mean"]) < 1e-12
+        assert abs(arm["d_src_var"] - u["d_src_var"]) < 1e-12
+    print("ungated finest changes world OK")
+
+
+def test_finest_w_can_sit_above_threshold():
+    """At the finest w the world can sit above the eureka
+    threshold for the whole measure window, so there is no
+    crossing to chain: seed 3 at sigma_w 0.20 has zero eurekae
+    in the window and chain_mean None, with P above 0.9 on every
+    tick. The reporting must average chains over the seeds that
+    have them, not crash on the None."""
+    r = run_projection(3, 0.20, 0.20, "blind", cascade=True,
+                       spooky=True, boost_mode="empathy",
+                       world_step=0.00625)
+    assert r["n_eurekas_window"] == 0, r["n_eurekas_window"]
+    assert r["chain_mean"] is None, r["chain_mean"]
+    assert min(r["p_series"]) > 0.9, min(r["p_series"])
+    print("finest w can sit above threshold OK")
+
 if __name__ == "__main__":
     test_reference_loads()
     test_determinism()
@@ -2020,4 +2158,11 @@ if __name__ == "__main__":
     test_finer_w_source_untouched()
     test_ungated_finer_changes_world()
     test_finer_w_can_sit_above_threshold()
-    print("106/106 tests pass")
+    test_finest_w_one_reproduces_h()
+    test_ungated_finest_one_reproduces_u()
+    test_finest_w_changes_world()
+    test_finest_w_determinism()
+    test_finest_w_source_untouched()
+    test_ungated_finest_changes_world()
+    test_finest_w_can_sit_above_threshold()
+    print("113/113 tests pass")
