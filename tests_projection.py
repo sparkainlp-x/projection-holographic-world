@@ -4,7 +4,8 @@
 
 Run: python3 tests_projection.py
 """
-from projection import (D_GATE, GATE_K, GATE_VAR, SCALE_B, SCALE_C,
+from projection import (D_GATE, D_GATE_PER_SEED, GATE_K, GATE_VAR,
+                        SCALE_B, SCALE_C, SCALE_P,
                         cascade_sizes_from_events,
                         chain_sizes_from_events, d_star_for,
                         drive_multipliers, eureka_rate_in_window,
@@ -605,6 +606,125 @@ def test_variance_budget_scale_changes_world():
     print("variance budget scale changes world OK")
 
 
+# Frozen v0.5.0 values (results_projection_v0.5.0_data.json, Arm B,
+# pooled D-level gate scale 2.0, seed 7, main condition at 0.50).
+V050_B_P7_050 = 0.6054428080844207
+V050_B_W7_050 = 0.6501716049906606
+V050_B_P42_050 = 0.021328134448730423  # Arm B seed 42 at 0.50 (exact,
+# results_projection_v0.5.0_data.json) — the starved seed. The per-seed
+# gate must lift it far above this. Ungated seed 42 at 0.50 is 0.516.
+
+
+# --- v0.6.0: per-seed D-level gate ---
+
+def test_per_seed_thresholds_are_own_medians():
+    """Each frozen per-seed threshold must equal that seed's own median D
+    over ticks 500-1999 (the gate window), recomputed from the source
+    trajectory — the calibration, checked, not trusted. Seed 42's
+    threshold is the lowest (0.898...) and seed 3's the highest
+    (0.965...); all lie strictly inside (0.85, 1.0)."""
+    import statistics
+    seeds = (7, 21, 42, 3, 11, 13, 17, 23, 29, 31)
+    for seed in seeds:
+        r = run_projection(seed, 0.20, 0.20, "empathy")
+        med = statistics.median(r["d_all"][500:])
+        assert abs(med - D_GATE_PER_SEED[seed]) < 1e-12, (seed, med)
+    assert D_GATE_PER_SEED[42] == min(D_GATE_PER_SEED.values())
+    assert D_GATE_PER_SEED[3] == max(D_GATE_PER_SEED.values())
+    assert all(0.85 < v < 1.0 for v in D_GATE_PER_SEED.values())
+    print("per-seed thresholds are own medians OK")
+
+
+def test_per_seed_duty_in_range():
+    """The per-seed gate must give every seed a duty of exactly 0.500
+    at the main condition (sigma_w 0.50) — the N4 bar ([0.40, 0.60])
+    holds by construction, and this test confirms the construction:
+    each seed's threshold is its own median over exactly the gate
+    window, so 750 of the 1500 projection ticks are ON."""
+    seeds = (7, 21, 42, 3, 11, 13, 17, 23, 29, 31)
+    duties = [run_projection(s, 0.20, 0.50, "empathy", cascade=True,
+                             spooky=True, gated=True, gate_mode="d_level",
+                             d_gate=D_GATE_PER_SEED[s], gate_scale=SCALE_P)
+              ["duty"] for s in seeds]
+    assert all(abs(d - 0.5) < 1e-12 for d in duties), duties
+    assert all(0.40 <= d <= 0.60 for d in duties), duties
+    print(f"per-seed duty in range OK (all {duties[0]:.3f})")
+
+
+def test_per_seed_forced_on_reproduces_v030():
+    """Per-seed gate forced ON (d_gate = -infinity, scale 1.0) must
+    reproduce the frozen v0.3.0 spooky P/W for seed 7 at the main
+    condition (within 1e-12, never ==) — and the full P/W series
+    bit-for-bit, since the gate consumes no RNG and multiplies the
+    drive by exactly 1.0 when ON. Checked for both Arm P and Arm Q
+    (same forced-ON path, different scales — scale 1.0 here)."""
+    for arm in ("P", "Q"):
+        forced = run_projection(7, 0.20, 0.20, "empathy", cascade=True,
+                                spooky=True, gated=True,
+                                gate_mode="d_level",
+                                d_gate=float("-inf"), gate_scale=1.0)
+        assert abs(forced["P"] - V030_P7_SPOOKY) < 1e-12, (arm, forced["P"])
+        assert abs(forced["W"] - V030_W7_SPOOKY) < 1e-12, (arm, forced["W"])
+        ungated = run_projection(7, 0.20, 0.20, "empathy", cascade=True,
+                                 spooky=True)
+        assert forced["p_series"] == ungated["p_series"]
+        assert forced["w_series"] == ungated["w_series"]
+        assert forced["duty"] == 1.0
+    print("per-seed gate forced ON reproduces v0.3.0 OK")
+
+
+def test_pooled_threshold_reproduces_arm_b():
+    """The per-seed gate run with a POOLED threshold (d_gate = D_GATE,
+    scale 2.0) must reproduce the frozen v0.5.0 Arm B seed-7 P/W at
+    sigma_w 0.50 within 1e-12 — the gate-8 refactor check for one seed
+    (the full 10-seed check is in the run script). This proves passing
+    the threshold per seed changed nothing when a single pooled value
+    is passed."""
+    r = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                       spooky=True, gated=True, gate_mode="d_level",
+                       d_gate=D_GATE, gate_scale=SCALE_B)
+    assert abs(r["P"] - V050_B_P7_050) < 1e-12, r["P"]
+    assert abs(r["W"] - V050_B_W7_050) < 1e-12, r["W"]
+    assert abs(r["duty"] - 0.309) < 0.005, r["duty"]  # seed 7 pooled duty
+    print("pooled threshold reproduces Arm B OK")
+
+
+def test_per_seed_unstarves_seed_42():
+    """Seed 42 is the starved seed: pooled duty 0.051, Arm B P 0.021 at
+    0.50 against 0.516 ungated. With its own median as the threshold
+    (duty 0.500, scale 2.0) its P must rise far above the pooled value
+    — the whole point of v0.6.0 — and its series must differ from the
+    pooled arm's series."""
+    pooled = run_projection(42, 0.20, 0.50, "empathy", cascade=True,
+                            spooky=True, gated=True, gate_mode="d_level",
+                            d_gate=D_GATE, gate_scale=SCALE_B)
+    per_seed = run_projection(42, 0.20, 0.50, "empathy", cascade=True,
+                              spooky=True, gated=True, gate_mode="d_level",
+                              d_gate=D_GATE_PER_SEED[42],
+                              gate_scale=SCALE_P)
+    assert abs(pooled["P"] - V050_B_P42_050) < 0.005, pooled["P"]
+    assert per_seed["p_series"] != pooled["p_series"]
+    assert per_seed["P"] > 0.10, per_seed["P"]  # far above 0.021
+    assert per_seed["duty"] == 0.5, per_seed["duty"]
+    print(f"per-seed unstarves seed 42 OK "
+          f"(P {pooled['P']:.3f} -> {per_seed['P']:.3f})")
+
+
+def test_per_seed_gate_determinism():
+    """Same Arm P run twice gives identical series, duty and chains."""
+    a = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                       spooky=True, gated=True, gate_mode="d_level",
+                       d_gate=D_GATE_PER_SEED[7], gate_scale=SCALE_P)
+    b = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                       spooky=True, gated=True, gate_mode="d_level",
+                       d_gate=D_GATE_PER_SEED[7], gate_scale=SCALE_P)
+    assert a["p_series"] == b["p_series"]
+    assert a["w_series"] == b["w_series"]
+    assert a["duty"] == b["duty"]
+    assert a["chain_sizes"] == b["chain_sizes"]
+    print("per-seed gate determinism OK")
+
+
 if __name__ == "__main__":
     test_reference_loads()
     test_determinism()
@@ -648,4 +768,10 @@ if __name__ == "__main__":
     test_d_level_duty_in_range()
     test_d_level_selects_clearer_moments()
     test_variance_budget_scale_changes_world()
-    print("42/42 tests pass")
+    test_per_seed_thresholds_are_own_medians()
+    test_per_seed_duty_in_range()
+    test_per_seed_forced_on_reproduces_v030()
+    test_pooled_threshold_reproduces_arm_b()
+    test_per_seed_unstarves_seed_42()
+    test_per_seed_gate_determinism()
+    print("48/48 tests pass")

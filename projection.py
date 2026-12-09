@@ -33,6 +33,16 @@ v0.3.0 adds (see prereg_v0.3.0.md):
              (source sigma stays 0.20); the world is heated, not the
              source.
 
+v0.6.0 adds (see prereg_v0.6.0.md):
+  per_seed - per-seed D-level gate: the drive is ON only while the
+             source's CURRENT D is above the seed's OWN median D
+             (D_GATE_PER_SEED, from a source-only calibration, same
+             method as D_GATE but per seed). Every seed broadcasts on
+             ~50% of ticks; no seed is starved. Arms P (scale 2.0,
+             budget-preserving) and Q (scale 1.0). No gate-code change
+             was needed: run_projection already takes d_gate per run;
+             v0.6.0 passes a different frozen value per seed.
+
 v0.5.0 adds (see prereg_v0.5.0.md):
   d_level  - D-level gate: the drive is ON only while the source's
              CURRENT D is above D_GATE (the pooled median D from a
@@ -103,6 +113,16 @@ DUTY_D = 0.500  # calibration duty of the D-level gate (fraction of
 # pooled calibration ticks with D >= D_GATE, exactly 0.500000)
 SCALE_B = 2.0  # budget-preserving scale, Arm B: 1 / DUTY_D
 SCALE_C = 2.0  # budget-preserving scale, Arm C: 1 / 0.500 (v0.4.0 duty)
+D_GATE_PER_SEED = {  # frozen per-seed median D (source-only
+    # calibration, same method as D_GATE but per seed; prereg_v0.6.0.md).
+    # Gate ON iff current D >= the seed's own median, so every seed
+    # broadcasts on ~50% of ticks (750/1500, by construction).
+    7: 0.9388361517588022, 21: 0.9554743247615083,
+    42: 0.898472402624074, 3: 0.9650454959883614,
+    11: 0.934492229675089, 13: 0.9171418840387645,
+    17: 0.9545942238782812, 23: 0.9543689478384958,
+    29: 0.9554566440699076, 31: 0.9497977700987719}
+SCALE_P = 2.0  # budget-preserving scale, Arm P: 1 / 0.500 (per-seed duty)
 
 _REF_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "frozen_reference.json")
@@ -265,6 +285,9 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
     the drive is zero for that tick. gate_mode "variance" is the v0.4.0
     gate (variance of D over the last gate_k ticks below gate_var);
     gate_mode "d_level" is the v0.5.0 gate (current D above d_gate).
+    v0.6.0 passes a per-seed d_gate (D_GATE_PER_SEED[seed]) for the
+    same mode — the gate code is unchanged; only the threshold varies
+    per seed.
     gate_scale multiplies the final per-site drive when the gate is ON
     (1.0 default; 2.0 for the budget-preserving arms of v0.5.0, so the
     time-averaged drive equals A when the realized duty equals the

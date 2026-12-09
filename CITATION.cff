@@ -8,7 +8,7 @@ authors:
     orcid: https://orcid.org/0009-0000-9778-5374
     affiliation: Spark AI NLP
 title: "Projection Holographic World — Stabilize, Then Project"
-version: 0.5.0
+version: 0.6.0
 date-released: 2026-12-08
 license: AGPL-3.0-only
 abstract: >-
@@ -98,7 +98,24 @@ abstract: >-
   and 0.021 in Arm B, against 0.516 ungated. The cliff moves the wrong
   way for every gated arm (ungated 0.478, C 0.446, B 0.427, A at the 0.40
   grid edge). Gating has now failed four ways; C5 stands for a second,
-  sharper reason. Classical toy only: D, P, W are
+  sharper reason. v0.6.0 (measured 2026-12-08, 322 runs, 1/6 claims
+  PASS) adds the per-seed D-level gate: each seed's own median D as
+  its threshold (0.898-0.965 across seeds, from a source-only
+  calibration whose pooled median reproduces the frozen D_GATE
+  exactly), so every seed broadcasts on ~50% of ticks and no seed is
+  starved — in two arms, P (budget-preserving, scale 2.0) and Q
+  (halved, scale 1.0). The starvation was real and it was fixed: seed
+  42's P at 0.50 goes from 0.021 (Arm B, pooled) to 0.517 (Arm P),
+  against 0.516 ungated. But Arm P still loses to ungated by 0.013
+  (0.571 vs 0.584) and beats Arm B by only +0.049, one thousandth
+  short of the +0.05 bar, which is not moved. The proxy ranking at
+  budget-preserving scale is now complete — per-seed D 0.571 >
+  variance 0.549 > pooled D 0.522 — and the best proxy still loses to
+  the time average. The prereg's decision rule therefore fires:
+  gating is dead in this toy, five gate designs having lost to the
+  time average, and the arc moves on to a different mechanism
+  (continuous amplitude modulation by D, not built here). Classical
+  toy only: D, P, W are
   geometric overlaps, not consciousness or experience; "quantum projection"
   is a metaphor; intention, empathy, love, gravity, spooky and hot are
   named toy parameters, not measured human qualities; a eureka is a

@@ -48,8 +48,38 @@ parameters, in Jean's words:
   In v0.5.0 the gate is also a D-LEVEL gate: the drive is ON only
   while the source's current D is above 0.9463587583991173 (the pooled
   median D). Budget-preserving gating scales the ON drive by 2.0 so
-  the time-averaged drive still equals A. A gate threshold is not
-  attention or awareness.
+  the time-averaged drive still equals A. In v0.6.0 the gate is a
+  PER-SEED D-LEVEL gate: the drive is ON only while the source's
+  current D is above the seed's OWN median D (0.898–0.965 across
+  seeds), so every seed broadcasts on ~50% of ticks and no seed is
+  starved. A gate threshold is not attention or awareness.
+
+## Headline result (v0.6.0, measured 2026-12-08, 1/6 claims PASS)
+
+- **The starvation was real and it was fixed — and it was not enough**
+  (N1 FAIL, N2 FAIL by 0.001): seed 42's P at 0.50 goes from 0.021
+  (Arm B, pooled) to 0.517 (Arm P, per-seed), against 0.516 ungated
+  — fully recovered. Seed 11 goes from 0.311 to 0.513, against 0.501
+  ungated. Together the two starved seeds contribute +0.070 to the
+  mean against Arm B. But the previously healthy seeds pay for it:
+  seed 3 falls 0.627 → 0.507, seed 31 0.484 → 0.432, seed 29 0.661 →
+  0.624. Arm P beats Arm B by +0.049 — one thousandth short of the
+  +0.05 bar, which is NOT moved — and still loses to ungated by
+  0.013 (0.571 vs 0.584). The proxy ranking at budget-preserving
+  scale is now complete: per-seed D 0.571 > variance 0.549 > pooled
+  D 0.522 — and the best proxy still loses to the time average.
+- **Gating is dead in this toy** (decision rule fires): five gate
+  designs have now lost to the time average — steadiness halved
+  (−0.091), D-level halved (−0.124), D-level budget-restored
+  (−0.062), variance budget-restored (−0.034), per-seed D-level
+  budget-restored (−0.013). The deficit shrank at every step as the
+  proxy, the budget and the heterogeneity were fixed one by one, and
+  the last step still did not cross zero. The cliff moves the wrong
+  way for the fifth gated arm in a row (P 0.462 vs ungated 0.478).
+  The one PASS (N4) is a design check: every seed's duty is exactly
+  0.500. The next mechanism is a different one — continuous
+  amplitude modulation by D, with no OFF ticks at all — and it is
+  v0.7.0, not built here.
 
 ## Headline result (v0.5.0, measured 2026-12-08, 1/6 claims PASS)
 
@@ -174,20 +204,25 @@ everywhere. The D-level gate and budget-preserving gating (v0.5.0)
 did not rescue it either: restoring the mean drive recovers +0.06,
 the D-level proxy selects clearer moments (+3.5% D) and still loses
 to steadiness at the same duty, because the pooled threshold starves
-low-D* seeds. The sharp next experiment is a PER-SEED D-level gate —
-each seed's own median D as its threshold, so every seed broadcasts
-on ~50% of ticks and no seed is starved. That separates the proxy
-from the heterogeneity, and it is v0.6.0, not built here.
+low-D* seeds. The per-seed D-level gate (v0.6.0) did not rescue it
+either: it fixed the starvation (seed 42: 0.021 → 0.517) and still
+lost to ungated by 0.013, missing its own comparison bar by 0.001 —
+so the decision rule fires and gating is dead in this toy. The sharp
+next experiment is a DIFFERENT mechanism: continuous amplitude
+modulation by D, with no ON/OFF gate at all, so the world always
+receives something and clearer moments receive more. That is v0.7.0,
+not built here.
 
 ## How to run
 
 ```sh
-python3 tests_projection.py   # 42/42 tests (stdlib only)
+python3 tests_projection.py   # 48/48 tests (stdlib only)
 python3 run_projection.py     # v0.1.0: 210 runs, ~45 s; judges C1-C7
 python3 run_projection_v0.2.0.py  # v0.2.0: 250 runs, ~77 s; judges G1-G6
 python3 run_projection_v0.3.0.py  # v0.3.0: 170 runs, ~45 s; judges H1-H6
 python3 run_projection_v0.4.0.py  # v0.4.0: 231 runs, ~88 s; judges K1-K6
 python3 run_projection_v0.5.0.py  # v0.5.0: 471 runs, ~3m10 s; judges M1-M6
+python3 run_projection_v0.6.0.py  # v0.6.0: 322 runs, ~2m07 s; judges N1-N6
 ```
 
 `run_projection.py` aborts before judging if the regression gate fails:
@@ -202,7 +237,10 @@ for seed 7. `run_projection_v0.5.0.py` adds three more: each gated arm
 forced ON with scale 1.0 reproduces the frozen v0.3.0 spooky P/W for
 seed 7; the ungated arm reproduces the frozen v0.4.0 ungated values;
 and arm V (the v0.4.0 gate unchanged) reproduces the frozen v0.4.0
-gated seed-7 P/W at sigma_w 0.50.
+gated seed-7 P/W at sigma_w 0.50. `run_projection_v0.6.0.py` adds an
+eighth gate: the per-seed gate run with a POOLED threshold (d_gate =
+D_GATE, scale 2.0) reproduces the frozen v0.5.0 Arm B values
+(10-seed mean and seed-7 P/W at sigma_w 0.50).
 Targets D* come from `frozen_reference.json`, the frozen v0.1.0 Phase 1
 reference, never re-measured.
 
@@ -222,7 +260,8 @@ nonlocal coupling in the toy (an antipode boost plus a global field),
 not quantum entanglement. "Hot" is phase noise sigma_w, not physical
 temperature. "The variance gate" is a threshold on the source's 50-tick
 rolling variance of D, "the D-level gate" is a threshold on the source's
-current overlap D — neither is attention or awareness.
+current overlap D, "the per-seed D-level gate" is a threshold on each
+seed's own median overlap D — none is attention or awareness.
 "Budget-preserving" means the drive is scaled by 1/calibration duty
 when the gate is ON, so the time-averaged drive equals A only when the
 realized duty equals the calibration duty. "World" is a second ring of
@@ -236,6 +275,7 @@ organisms.
 - `prereg_v0.3.0.md` — frozen v0.3.0 claims and bars (before measurement).
 - `prereg_v0.4.0.md` — frozen v0.4.0 claims and bars (before measurement).
 - `prereg_v0.5.0.md` — frozen v0.5.0 claims and bars (before measurement).
+- `prereg_v0.6.0.md` — frozen v0.6.0 claims and bars (before measurement).
 - `projection.py` — source + world simulator (source bit-identical to
   calibrator v0.2.0 at gamma 0, cascades off).
 - `run_projection.py` — v0.1.0 runner + judge, with the regression gate.
@@ -243,7 +283,8 @@ organisms.
 - `run_projection_v0.3.0.py` — v0.3.0 runner + judge, with all three gates.
 - `run_projection_v0.4.0.py` — v0.4.0 runner + judge, with all four gates.
 - `run_projection_v0.5.0.py` — v0.5.0 runner + judge, with all seven gates.
-- `tests_projection.py` — 42/42 tests.
+- `run_projection_v0.6.0.py` — v0.6.0 runner + judge, with all eight gates.
+- `tests_projection.py` — 48/48 tests.
 - `frozen_reference.json` — frozen v0.1.0 Phase 1 D* values.
 - `results_projection.md` — v0.1.0 measured results and reading (5/7).
 - `results_projection_data.json` — v0.1.0 per-run summaries (210 runs).
@@ -268,6 +309,11 @@ organisms.
 - `results_projection_v0.5.0_data.json` — v0.5.0 per-run summaries
   (471 runs).
 - `results_projection_v0.5.0_raw.txt` — console output of the v0.5.0 run.
+- `results_projection_v0.6.0.md` — v0.6.0 measured results and reading
+  (1/6).
+- `results_projection_v0.6.0_data.json` — v0.6.0 per-run summaries
+  (322 runs).
+- `results_projection_v0.6.0_raw.txt` — console output of the v0.6.0 run.
 
 Built on: [self-observing-calibrator](https://github.com/sparkainlp-x/self-observing-calibrator)
 (v0.2.0) and [consciousness-waves-membrane](https://github.com/sparkainlp-x/consciousness-waves-membrane)
