@@ -61,6 +61,50 @@ parameters, in Jean's words:
   distribution (full contrast, 3.0x). The time-averaged drive is A
   exactly for both. A modulation weight is not attention or
   awareness, and not a volume knob on a real sound.
+- **Phase-locked broadcast** = direct feed-forward of the source's
+  instantaneous phases (v0.8.0): NO gate, NO weight. The drive at
+  site j is A * sin(theta_j − phi_j) with theta_j the source's LIVE
+  phase — and in arm F the allocation is uniform (betas[i] = A at
+  every site), so theta_j is the sole drive reference with no empathy
+  weighting. The ungated arm U keeps the empathy allocation. The
+  lock L = mean cos(theta_j − phi_j) over the measure window is a
+  geometric phase relation between two rings, not a mind following
+  anything. A phase-locked broadcast is not attention or awareness,
+  not a radio broadcast, and not a claim that the world "listens"
+  to anything.
+
+## Headline result (v0.8.0, measured 2026-12-08, 3/6 claims PASS)
+
+- **The feed-forward beats the time average** (Q1 PASS, Q3 PASS,
+  Q4 PASS): F beats ungated on P at 0.50 by +0.075 (0.659 vs 0.584),
+  breaks the 0.65 band (first P above 0.584 at 0.50 in the
+  gated/weighted series), and moves the cliff right by +0.071
+  (0.549 vs 0.478) — the first rightward cliff move in the arc.
+  8/10 seeds clear 0.60 (ungated 5/10). The site allocation was the
+  binding constraint, not the time allocation: seven designs
+  redistributed the drive over time and all lost; F redistributes
+  nothing over time, only over sites, uniformly.
+- **The win is bought with W** (Q2 FAIL): F's P+W at 0.50 is 1.282
+  vs 1.345 (−0.064) — W falls 0.762 → 0.623, more than the P gain.
+  The W gap is negative at every sigma_w, deepest at 0.55 (−0.150).
+  F's eureka rate is far higher (239.26 vs 203.22 at 0.50) and its
+  chains longer (13.367 vs 10.952): the uniform drive pushes more
+  sites over the eureka threshold, so more cascade boosts fire at
+  full amplitude — a feedback that pulls the world off chi.
+- **The lock is the mechanism, per seed** (Q6 FAIL by 0.023, bar NOT
+  moved): the mean lock gap at 0.50 is +0.077 (bar +0.10), but the
+  per-seed lock gap and per-seed P gain correlate at r = 0.89, and
+  seed 31 — the only seed where F locks worse (−0.048) — is the
+  only seed where F's P is worse (−0.049). Q5 FAILS in the direction
+  the prereg predicted as most likely: the advantage is larger at
+  low heat (+0.095 at 0.20) than at the cliff (+0.075 at 0.50),
+  confirming the v0.1.0 C4 reading under spooky cascades — the
+  uniform drive is a low-heat tool. The decision rule fires in the
+  PASS direction: the feed-forward is the answer and the gates /
+  weights were the problem. The next question is whether the P win
+  can be kept while paying less W — feed-forward with the empathy
+  shape restored on the cascade boosts only — and it is v0.9.0,
+  not built here.
 
 ## Headline result (v0.7.0, measured 2026-12-08, 0/6 claims PASS)
 
@@ -243,16 +287,21 @@ continuous amplitude modulation (v0.7.0) did not rescue it either:
 the linear weight is a perfect null (+0.000 at 0.50, cliff identical
 to the third decimal) and the rank weight costs exactly what the best
 gate cost (−0.013, mean P 0.5707 vs Arm P's frozen 0.5709) — so the
-decision rule fires again and weighting is dead in this toy. The sharp
-next experiment is a DIFFERENT mechanism: driving the world with the
-source's PHASES, not its clarity (a direct phase-locked broadcast),
-or slowing the world so it follows the clear spells instead of
-averaging them away. That is v0.8.0, not built here.
+decision rule fires again and weighting is dead in this toy. The
+direct phase-locked broadcast (v0.8.0) DID rescue P, and broke the
+band: the uniform drive toward the source's live phases beats ungated
+on P at 0.50 by +0.075 (0.659 vs 0.584), moves the cliff right by
++0.071 (0.549 vs 0.478), and the per-seed lock gap tracks the
+per-seed P gain (r = 0.89) — but the win is bought with W (−0.139 at
+0.50), so the joint order falls. The sharp next experiment is
+feed-forward with the empathy shape restored on the cascade boosts
+only, to keep the P win while paying less W. That is v0.9.0, not
+built here.
 
 ## How to run
 
 ```sh
-python3 tests_projection.py   # 58/58 tests (stdlib only)
+python3 tests_projection.py   # 63/63 tests (stdlib only)
 python3 run_projection.py     # v0.1.0: 210 runs, ~45 s; judges C1-C7
 python3 run_projection_v0.2.0.py  # v0.2.0: 250 runs, ~77 s; judges G1-G6
 python3 run_projection_v0.3.0.py  # v0.3.0: 170 runs, ~45 s; judges H1-H6
@@ -260,6 +309,7 @@ python3 run_projection_v0.4.0.py  # v0.4.0: 231 runs, ~88 s; judges K1-K6
 python3 run_projection_v0.5.0.py  # v0.5.0: 471 runs, ~3m10 s; judges M1-M6
 python3 run_projection_v0.6.0.py  # v0.6.0: 322 runs, ~2m07 s; judges N1-N6
 python3 run_projection_v0.7.0.py  # v0.7.0: 322 runs, ~2m20 s; judges O1-O6
+python3 run_projection_v0.8.0.py  # v0.8.0: 252 runs, ~1m41 s; judges Q1-Q6
 ```
 
 `run_projection.py` aborts before judging if the regression gate fails:
@@ -281,7 +331,15 @@ D_GATE, scale 2.0) reproduces the frozen v0.5.0 Arm B values
 `run_projection_v0.7.0.py` adds a ninth gate: each modulation variant
 with its weight frozen to a constant 1.0 (linear: D replaced by its
 calibration mean; rank: rank replaced by 0.5) reproduces the frozen
-v0.3.0 spooky P/W for seed 7.
+v0.3.0 spooky P/W for seed 7. `run_projection_v0.8.0.py` adds a tenth
+gate: the feed-forward arm F (condition "blind") with cascade/spooky
+OFF reproduces the frozen v0.1.0 blind values — seed 7 and the
+10-seed mean P/W at sigma_w 0.20. The task's literal tenth gate ("F
+with theta_j replaced by psi_j reproduces ungated") cannot hold for
+any F distinct from U, because the ungated drive already references
+theta_j; the prereg defines the equivalent gate and why it is
+equivalent (F differs from U only in the allocation shape, and the
+cascade/spooky multipliers are condition-independent).
 Targets D* come from `frozen_reference.json`, the frozen v0.1.0 Phase 1
 reference, never re-measured.
 
@@ -308,7 +366,14 @@ when the gate is ON, so the time-averaged drive equals A only when the
 realized duty equals the calibration duty. "Amplitude modulation" is a
 continuous drive weight from the source's current overlap D (linear in
 D, or the rank of D within the seed's own distribution) — not attention
-or awareness, and not a volume knob on a real sound. "World" is a second ring of
+or awareness, and not a volume knob on a real sound. "Phase-locked
+broadcast" is a drive reference to the source's instantaneous phases:
+a uniform drive A * sin(theta_j − phi_j) at every site, with theta_j
+the source's live phase — not attention or awareness, not a radio
+broadcast, and not a claim that the world "listens" to anything. The
+lock L is mean cos(theta_j − phi_j) over the measure window — a
+geometric phase relation between two rings, not a mind following
+anything. "World" is a second ring of
 oscillators, not a place. No claim about real minds, brains, or living
 organisms.
 
@@ -321,6 +386,10 @@ organisms.
 - `prereg_v0.5.0.md` — frozen v0.5.0 claims and bars (before measurement).
 - `prereg_v0.6.0.md` — frozen v0.6.0 claims and bars (before measurement).
 - `prereg_v0.7.0.md` — frozen v0.7.0 claims and bars (before measurement).
+- `prereg_v0.8.0.md` — frozen v0.8.0 claims and bars (before measurement).
+  States the discovery that the drive already references theta_j, defines
+  arm F as the uniform (blind) allocation under spooky cascades, and
+  defines the equivalent tenth regression gate.
 - `projection.py` — source + world simulator (source bit-identical to
   calibrator v0.2.0 at gamma 0, cascades off).
 - `run_projection.py` — v0.1.0 runner + judge, with the regression gate.
@@ -330,7 +399,8 @@ organisms.
 - `run_projection_v0.5.0.py` — v0.5.0 runner + judge, with all seven gates.
 - `run_projection_v0.6.0.py` — v0.6.0 runner + judge, with all eight gates.
 - `run_projection_v0.7.0.py` — v0.7.0 runner + judge, with all nine gates.
-- `tests_projection.py` — 58/58 tests.
+- `run_projection_v0.8.0.py` — v0.8.0 runner + judge, with all ten gates.
+- `tests_projection.py` — 63/63 tests.
 - `frozen_reference.json` — frozen v0.1.0 Phase 1 D* values.
 - `results_projection.md` — v0.1.0 measured results and reading (5/7).
 - `results_projection_data.json` — v0.1.0 per-run summaries (210 runs).
@@ -365,6 +435,11 @@ organisms.
 - `results_projection_v0.7.0_data.json` — v0.7.0 per-run summaries
   (322 runs).
 - `results_projection_v0.7.0_raw.txt` — console output of the v0.7.0 run.
+- `results_projection_v0.8.0.md` — v0.8.0 measured results and reading
+  (3/6).
+- `results_projection_v0.8.0_data.json` — v0.8.0 per-run summaries
+  (252 runs).
+- `results_projection_v0.8.0_raw.txt` — console output of the v0.8.0 run.
 
 Built on: [self-observing-calibrator](https://github.com/sparkainlp-x/self-observing-calibrator)
 (v0.2.0) and [consciousness-waves-membrane](https://github.com/sparkainlp-x/consciousness-waves-membrane)

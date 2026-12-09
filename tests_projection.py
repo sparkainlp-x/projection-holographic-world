@@ -20,6 +20,11 @@ OBS_VAR_7_02 = 0.0005781820958933786
 # Frozen v0.1.0 values (results_projection_data.json, seed 7, main cond.).
 V010_P7 = 0.7308253922269918
 V010_W7 = 0.841957478658132
+# Frozen v0.1.0 blind values (results_projection_data.json, main cond.).
+V010_BLIND_P7 = 0.8274341873265109
+V010_BLIND_W7 = 0.8204911144686186
+V010_BLIND_P_MEAN = 0.7795579868563661
+V010_BLIND_W_MEAN = 0.8825873860007436
 # Frozen v0.2.0 values (results_projection_v0.2.0_data.json, seed 7,
 # cascade ON, gamma 0, main condition).
 V020_P7_CASC = 0.742710110077931
@@ -890,6 +895,78 @@ def test_modulation_weights_positive():
     print("modulation weights positive OK")
 
 
+def test_blind_reproduces_v010():
+    """The blind code path — the arm F is built on — reproduces the
+    frozen v0.1.0 blind values with cascade/spooky OFF: seed 7 P/W
+    and the 10-seed mean P/W at the main condition, within 1e-12.
+    This is regression gate 10 as a unit test (prereg_v0.8.0.md)."""
+    r = run_projection(7, 0.20, 0.20, "blind")
+    assert abs(r["P"] - V010_BLIND_P7) < 1e-12, (r["P"], V010_BLIND_P7)
+    assert abs(r["W"] - V010_BLIND_W7) < 1e-12, (r["W"], V010_BLIND_W7)
+    ps, ws = [], []
+    for seed in (7, 21, 42, 3, 11, 13, 17, 23, 29, 31):
+        rr = run_projection(seed, 0.20, 0.20, "blind")
+        ps.append(rr["P"])
+        ws.append(rr["W"])
+    assert abs(sum(ps) / 10 - V010_BLIND_P_MEAN) < 1e-12, sum(ps) / 10
+    assert abs(sum(ws) / 10 - V010_BLIND_W_MEAN) < 1e-12, sum(ws) / 10
+    print("blind reproduces v0.1.0 OK")
+
+
+def test_lock_in_range_and_deterministic():
+    """L is the mean of cos(theta_j - phi_j) over the measure window,
+    so it must lie in [-1, 1], and two identical runs give the
+    identical l_series. Checked on both arms at sigma_w 0.50."""
+    for cond in ("empathy", "blind"):
+        a = run_projection(7, 0.20, 0.50, cond, cascade=True, spooky=True)
+        b = run_projection(7, 0.20, 0.50, cond, cascade=True, spooky=True)
+        assert -1.0 <= a["L"] <= 1.0, (cond, a["L"])
+        assert a["l_series"] == b["l_series"], cond
+        assert abs(a["L"] - sum(a["l_series"]) / len(a["l_series"])) < 1e-12
+        assert len(a["l_series"]) == 500
+    print("lock in range and deterministic OK")
+
+
+def test_lock_series_matches_definition():
+    """L is recomputed from the stored series: the reported L equals
+    the mean of l_series, and every l_series entry is a mean of 48
+    cosines, hence in [-1, 1]. A spot check on seed 21 at 0.20."""
+    r = run_projection(21, 0.20, 0.20, "blind", cascade=True, spooky=True)
+    assert all(-1.0 <= x <= 1.0 for x in r["l_series"])
+    assert abs(r["L"] - sum(r["l_series"]) / len(r["l_series"])) < 1e-12
+    print("lock series matches definition OK")
+
+
+def test_feedforward_source_untouched():
+    """gamma = 0, so the source cannot tell the arms apart: for the
+    same seed, F (blind + spooky cascades) and U (empathy + spooky
+    cascades) have identical d_src_mean and d_src_var, while their P
+    differs (the allocation shape is the only difference between the
+    arms). Checked at sigma_w 0.50, seed 7."""
+    u = run_projection(7, 0.20, 0.50, "empathy", cascade=True, spooky=True)
+    f = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True)
+    assert abs(f["d_src_mean"] - u["d_src_mean"]) < 1e-12, (
+        f["d_src_mean"], u["d_src_mean"])
+    assert abs(f["d_src_var"] - u["d_src_var"]) < 1e-12, (
+        f["d_src_var"], u["d_src_var"])
+    assert abs(f["P"] - u["P"]) > 1e-9, (f["P"], u["P"])
+    print("feed-forward source untouched OK")
+
+
+def test_feedforward_changes_world():
+    """The feed-forward arm actually does something: at sigma_w 0.50,
+    seed 7, F's P and L both differ from U's by more than 1e-9, and
+    the lock L is substantial in both arms (the drive already pulls
+    phi toward theta in both — the prereg's disclosed expectation)."""
+    u = run_projection(7, 0.20, 0.50, "empathy", cascade=True, spooky=True)
+    f = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True)
+    assert abs(f["P"] - u["P"]) > 1e-9, (f["P"], u["P"])
+    assert abs(f["L"] - u["L"]) > 1e-9, (f["L"], u["L"])
+    assert u["L"] > 0.5, u["L"]
+    assert f["L"] > 0.5, f["L"]
+    print("feed-forward changes world OK")
+
+
 if __name__ == "__main__":
     test_reference_loads()
     test_determinism()
@@ -949,4 +1026,9 @@ if __name__ == "__main__":
     test_modulation_requires_calibration()
     test_calibration_reproduces_frozen_means()
     test_modulation_weights_positive()
-    print("58/58 tests pass")
+    test_blind_reproduces_v010()
+    test_lock_in_range_and_deterministic()
+    test_lock_series_matches_definition()
+    test_feedforward_source_untouched()
+    test_feedforward_changes_world()
+    print("63/63 tests pass")

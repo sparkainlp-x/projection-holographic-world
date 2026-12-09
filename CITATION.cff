@@ -8,7 +8,7 @@ authors:
     orcid: https://orcid.org/0009-0000-9778-5374
     affiliation: Spark AI NLP
 title: "Projection Holographic World — Stabilize, Then Project"
-version: 0.7.0
+version: 0.8.0
 date-released: 2026-12-08
 license: AGPL-3.0-only
 abstract: >-
@@ -136,6 +136,27 @@ abstract: >-
   linear null, and the arc moves on to a different mechanism (driving
   the world with the source's phases, not its clarity — a direct
   phase-locked broadcast — or slowing the world, not built here).
+  v0.8.0 (measured 2026-12-08, 252 runs, 3/6 claims PASS) adds the
+  direct phase-locked broadcast, with NO gate and NO weight: arm F
+  is the uniform (blind) drive A * sin(theta_j - phi_j) at every
+  site, the source's live phases as the sole drive reference, under
+  the full spooky-cascade machinery — against the ungated empathy
+  allocation. The prereg states the discovery that the drive already
+  referenced theta_j in every arm, so F differs from U only in the
+  allocation shape (uniform 1.0 vs empathy s_i = w_i / mw). F beats
+  ungated on P at sigma_w 0.50 by +0.075 (0.659 vs 0.584), breaks
+  the 0.65 band, and moves the cliff right by +0.071 (0.549 vs
+  0.478) — the first decisive P win since v0.3.0 — but the win is
+  bought with W (-0.139 at 0.50), so P+W falls (-0.064). The
+  source-world phase lock L is measured for both arms: the mean lock
+  gap at 0.50 is +0.077 (bar +0.10, FAIL by 0.023, bar not moved),
+  but per-seed lock gap and per-seed P gain correlate at r = 0.89,
+  and seed 31 — the only seed where F locks worse — is the only
+  seed where F's P is worse. The decision rule fires in the PASS
+  direction: the feed-forward is the answer and the gates/weights
+  were the problem; the next question is whether the P win can be
+  kept while paying less W (feed-forward with the empathy shape
+  restored on the cascade boosts only, not built here).
   Classical
   toy only: D, P, W are
   geometric overlaps, not consciousness or experience; "quantum projection"

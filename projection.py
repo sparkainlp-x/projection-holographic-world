@@ -33,6 +33,15 @@ v0.3.0 adds (see prereg_v0.3.0.md):
              (source sigma stays 0.20); the world is heated, not the
              source.
 
+v0.8.0 adds (see prereg_v0.8.0.md):
+  lock     - the source-world phase lock L: mean over the measure
+             window of mean_j cos(theta_j - phi_j), computed from the
+             pre-step state at each tick, same convention as P/W.
+             Pure diagnostic, no P/W consulted. The drive already
+             references theta_j in every arm (betas[i] *
+             sin(th[i] - ph[i])); Arm F is the blind condition
+             (uniform betas = A) under the spooky-cascade machinery.
+
 v0.7.0 adds (see prereg_v0.7.0.md):
   modulation - continuous amplitude modulation by D: NO gate. The
              final per-site drive is scaled continuously by the
@@ -391,6 +400,7 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
     d_star = ref[f"{seed}|{sigma_src}"]["d_star"]
     total = TRANSIENT + MEASURE
     p_series, w_series = [], []
+    l_series = []  # source-world phase lock, per measure tick (v0.8.0)
     d_series = []  # source D over the calibrator measure window
     d_all = []  # source D for every tick (gate window + diagnostics)
     d_window = deque(maxlen=gate_k)  # last gate_k D values (v0.4.0)
@@ -513,6 +523,8 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
                                 for i in range(N)) / N)
             w_series.append(sum(math.cos(ph[i] - chi[i])
                                 for i in range(N)) / N)
+            l_series.append(sum(math.cos(th[i] - ph[i])
+                                for i in range(N)) / N)
         if t >= TRANSIENT:
             d_series.append(d)
         # --- step source (same order as calibrator.py) ---
@@ -536,6 +548,7 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
     n = len(p_series)
     mp = sum(p_series) / n
     mw_ = sum(w_series) / n
+    ml = sum(l_series) / n  # source-world phase lock (v0.8.0)
     md = sum(d_series) / len(d_series)
     vd = sum((x - md) ** 2 for x in d_series) / len(d_series)
     vp = sum((x - mp) ** 2 for x in p_series) / n
@@ -581,6 +594,7 @@ def run_projection(seed, sigma_src, sigma_w, condition, A=DRIVE_A,
                     "mod_weight_lo": None, "mod_contrast": None,
                     "mod_weight_min": None, "mod_weight_max": None}
     out = {"P": mp, "W": mw_, "P+W": mp + mw_, "varP": vp, "varW": vw,
+            "L": ml, "l_series": l_series,
             "d_src_mean": md, "d_src_var": vd,
             "offset": md - d_star, "p_series": p_series,
             "w_series": w_series, "d_all": d_all,
