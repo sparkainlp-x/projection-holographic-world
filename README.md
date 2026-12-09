@@ -110,6 +110,65 @@ parameters, in Jean's words:
   reproduces the old update bit-for-bit. The world-step factor is a
   toy time-scale, not a physical time dilation.
 
+## Headline result (v0.16.0, measured 2026-12-09, 4/7 claims PASS)
+
+- **The finer step buys the largest sum step since the boundary**
+  (Z1 PASS, Z2 PASS, Z4 PASS, Z5 PASS): W0125 (w = 0.0125) beats
+  ungated on P at 0.50 by +0.362 (0.946 vs 0.584, 10/10 seeds
+  positive, tightest per-seed spread in the arc, 0.919–0.964)
+  and on P+W by +0.173 (1.518 vs 1.345) — the best joint order
+  the arc has measured at the main condition (previous best W025
+  1.505). The best-w sum gap over ungated grows with heat:
+  −0.045 at 0.20, +0.173 at 0.50, +0.772 at 0.70. The cliff
+  stays at the grid edge (W0125 0.700 vs ungated 0.478, +0.222),
+  and all slowed arms pin at the edge, so only the P at 0.70
+  discriminates them (W0125 0.922, W025 0.892, U00125 0.768).
+- **But the extension misses both bars it was judged against**
+  (Z3 FAIL, Z6 FAIL): W0125's P+W exceeds frozen W025's 1.505 by
+  +0.013, less than half of the +0.03 bar, and the W0125 − W025 step is
+  +0.013099 against the <= +0.01 asymptote bar — a fail by
+  0.003, and the bar is not moved. The steps across the
+  boundary are +0.006 (W15 → W10, frozen), +0.004 (W10 →
+  W075), +0.006 (W075 → W05), +0.011 (W05 → W025), +0.013
+  (W025 → W0125): the last step is the LARGEST since the boundary,
+  again, so the prereg's halving extrapolation (w = 0.0125 buys
+  ~+0.003, asymptote ~1.508) was wrong in both halves — measured
+  W0125 is 1.518, above the expected asymptote. The sum does not turn
+  by w = 0.0125, and it does not asymptote cleanly either. It creeps
+  — and the creep is speeding up. The decision rule therefore
+  fires its third branch: extend to w = 0.00625 BEFORE combining
+  — v0.17.0, not built here. The drift check the prereg chose
+  (measure explicitly, first vs second half of the window, seeds
+  7/42/21) shows the world is still moving inside the measure
+  window in ALL slowed arms (W0125 seed 7: P +0.018, W −0.058
+  across the window; W025 and U00125 drift by as much), so the
+  window-averaged values are averages over a still-moving world
+  — the step is stable because both arms drift the same way, but
+  Z6's 0.003 margin is below the drift scale while Z3's 0.017
+  margin is not in doubt the same way. At w = 0.00625 the time
+  constant is ~1600 ticks against 1500 projection ticks, so the
+  next prereg should consider lengthening the run.
+- **The hybrid still loses the sum at matched w** (Z7 FAIL, the
+  new claim): W0125 − U00125 on P+W at 0.50 is −0.020 (P +0.154,
+  W −0.174; per-seed dP +0.089 to +0.199, 10/10 positive, and
+  per-seed dW −0.243 to −0.120, 10/10 negative) — the same margin
+  as −0.020 at w = 0.025. Slowing the ungated arm alone buys
+  +0.193 of sum at 0.50 (U00125 1.538 vs U 1.345; P +0.208,
+  W −0.015) and +0.786 at 0.70, and beats the best hybrid on the
+  sum at every grid point. The hybrid's allocation advantage,
+  which was +0.004 on the sum at w = 1.0, is now negative and
+  shows no sign of turning back as w falls — so the combination's
+  expected sum gain over the tuned-w hybrid alone is ~0, and any
+  combination must be judged on P, against the tuned-w hybrid at
+  the same w. The lock still carries the gain (W0125 lock gap
+  +0.378 at 0.50, the largest in the arc; per-seed r = 0.89–0.92
+  for every arm), while the cascades are nearly gone (W0125 chain
+  1.323, rate 32.20 at 0.50, against H's 14.199 and 236.76) — and
+  one seed (W0125 seed 3 at 0.20) fired zero eurekae in the whole
+  window, sitting above the 0.9 threshold on every tick (P
+  0.983–0.992): at the finest w a world can be too locked to
+  eureka at all.
+
 ## Headline result (v0.15.0, measured 2026-12-08, 4/6 claims PASS)
 
 - **The deeper step buys the largest sum step since the boundary**
@@ -627,6 +686,7 @@ python3 run_projection_v0.12.0.py  # v0.12.0: 542 runs, ~2m50 s; judges V1-V6
 python3 run_projection_v0.13.0.py  # v0.13.0: 1062 runs, ~5m28 s; judges W1-W6
 python3 run_projection_v0.14.0.py  # v0.14.0: 762 runs, ~3m52 s; judges X1-X6
 python3 run_projection_v0.15.0.py  # v0.15.0: 692 runs, ~3m31 s; judges Y1-Y6
+python3 run_projection_v0.16.0.py  # v0.16.0: 712 runs, ~4m52 s; judges Z1-Z7
 ```
 
 `run_projection.py` aborts before judging if the regression gate fails:
@@ -700,6 +760,17 @@ proving the deeper code path is H with only the world step changed. It
 also checks the re-measured W05 arm against the frozen v0.14.0 W05
 values (not a numbered gate). Gate 16 in v0.15.0 keeps the extension
 form from v0.14.0; gate 12 checks the re-measured H arm.
+`run_projection_v0.16.0.py` adds an eighteenth gate: the finer arm
+(W0125) with its world step restored to 1.0 reproduces the frozen v0.9.0
+hybrid values — the 10-seed mean and seed-7 P/W at sigma_w 0.50 —
+proving the finer code path is H with only the world step changed;
+the ungated-at-w control (U00125) with its world step restored to 1.0
+reproduces the frozen v0.4.0 ungated values — the 10-seed mean P/W at
+sigma_w 0.50 and the seed-7 P/W at sigma_w 0.20 — proving the finer
+ungated code path is U with only the world step changed. It also
+checks the re-measured W025 arm against the frozen v0.15.0 W025
+values (not a numbered gate). Gate 17 in v0.16.0 keeps the deeper-arm
+form from v0.15.0; gate 12 checks the re-measured H arm.
 Targets D* come from `frozen_reference.json`, the frozen v0.1.0 Phase 1
 reference, never re-measured.
 
@@ -808,6 +879,18 @@ real minds, brains, or living organisms.
   combine with the steepest boost shape at the tuned w; Y3 fails
   but Y6 passes → combine at w = 0.05; Y6 fails → w = 0.0125
   before combining).
+- `prereg_v0.16.0.md` — frozen v0.16.0 claims and bars (before measurement).
+  Defines the finer extension (W0125 w = 0.0125) and the U-at-w = 0.0125
+  control (U00125) and the eighteenth regression gate; states the
+  frozen "best-w hybrid" selection rule (the finer arm with the
+  higher P+W at 0.50), the Z6 asymptote falsifier (W0125 − W025
+  on P+W <= +0.01), the Z7 matched-w claim (W0125 − U00125 on
+  P+W >= 0), the drift decision the prereg freezes (measure the
+  drift explicitly, first vs second half of the window, rather
+  than lengthening the run), and the decision rule (Z3 passes →
+  combine with the steepest boost shape at the tuned w; Z3 fails
+  but Z6 passes → combine at w = 0.025; Z6 fails → w = 0.00625
+  before combining).
 - `projection.py` — source + world simulator (source bit-identical to
   calibrator v0.2.0 at gamma 0, cascades off).
 - `run_projection.py` — v0.1.0 runner + judge, with the regression gate.
@@ -825,7 +908,8 @@ real minds, brains, or living organisms.
 - `run_projection_v0.13.0.py` — v0.13.0 runner + judge, with all fifteen gates.
 - `run_projection_v0.14.0.py` — v0.14.0 runner + judge, with all sixteen gates.
 - `run_projection_v0.15.0.py` — v0.15.0 runner + judge, with all seventeen gates.
-- `tests_projection.py` — 99/99 tests.
+- `run_projection_v0.16.0.py` — v0.16.0 runner + judge, with all eighteen gates.
+- `tests_projection.py` — 106/106 tests.
 - `frozen_reference.json` — frozen v0.1.0 Phase 1 D* values.
 - `results_projection.md` — v0.1.0 measured results and reading (5/7).
 - `results_projection_data.json` — v0.1.0 per-run summaries (210 runs).
@@ -900,6 +984,11 @@ real minds, brains, or living organisms.
 - `results_projection_v0.15.0_data.json` — v0.15.0 per-run summaries
   (692 runs).
 - `results_projection_v0.15.0_raw.txt` — console output of the v0.15.0 run.
+- `results_projection_v0.16.0.md` — v0.16.0 measured results and reading
+  (4/7).
+- `results_projection_v0.16.0_data.json` — v0.16.0 per-run summaries
+  (712 runs).
+- `results_projection_v0.16.0_raw.txt` — console output of the v0.16.0 run.
 
 Built on: [self-observing-calibrator](https://github.com/sparkainlp-x/self-observing-calibrator)
 (v0.2.0) and [consciousness-waves-membrane](https://github.com/sparkainlp-x/consciousness-waves-membrane)

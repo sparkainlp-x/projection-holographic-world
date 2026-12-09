@@ -8,8 +8,8 @@ authors:
     orcid: https://orcid.org/0009-0000-9778-5374
     affiliation: Spark AI NLP
 title: "Projection Holographic World — Stabilize, Then Project"
-version: 0.15.0
-date-released: 2026-12-08
+version: 0.16.0
+date-released: 2026-12-09
 license: AGPL-3.0-only
 abstract: >-
   Preregistered classical toy simulation testing the next step of the
@@ -330,6 +330,44 @@ abstract: >-
   nearly gone (W025 chain 1.344, rate 47.72 at 0.50). The decision rule
   fires its third branch: extend to w = 0.0125 before combining, not
   built here.
+  v0.16.0 (measured 2026-12-09, 712 runs, 4/7 claims PASS) extends w to
+  0.0125 — the same hybrid at w = 0.0125 (W0125), W025 re-measured, plus
+  the ungated arm slowed to w = 0.0125 (U00125) as a control — judged by
+  the same bars plus a new matched-w claim Z7 (W0125 - U00125 on P+W
+  >= 0) and swept against sigma_w. The finer step buys the largest sum
+  step since the boundary (+0.013 over W025): W0125 beats ungated on P
+  by +0.362 (0.946 vs 0.584, 10/10 seeds positive, the tightest
+  per-seed spread in the arc, 0.919-0.964) and on P+W by +0.173 (1.518
+  vs 1.345), the best joint order the arc has measured, and moves the
+  cliff to the grid edge (0.700 vs ungated 0.478). But it misses both
+  bars it was judged against: W0125 exceeds frozen W025's 1.505 by only
+  +0.013 (bar +0.03), and the W0125 - W025 step is +0.013099 against
+  the <= +0.01 asymptote bar — a fail by 0.003, bar not moved. The
+  steps across the boundary are +0.006, +0.004, +0.006, +0.011, +0.013:
+  the last step is the LARGEST since the boundary, so the prereg's
+  halving extrapolation (asymptote ~1.508) was wrong in both halves —
+  measured W0125 is 1.518, above the expected asymptote. The P gain per
+  halving no longer accelerates (+0.015 after +0.021), but the W cost
+  per step has nearly vanished (-0.002 after -0.010), so the sum step
+  still grows. The U00125 control deepens the deepest finding: slowing
+  the ungated arm alone buys +0.193 of sum at 0.50 and +0.786 at 0.70,
+  beats the best hybrid on the sum at every grid point, and at matched
+  w = 0.0125 the hybrid's sum edge over ungated is -0.020 (Z7 FAIL) —
+  the same margin as at w = 0.025 — so the combination's expected sum
+  gain over the tuned-w hybrid alone is ~0. The drift check the prereg
+  chose (measure explicitly, first vs second half of the window, seeds
+  7/42/21) shows the world is still moving inside the measure window in
+  all slowed arms, so Z6's 0.003 margin is below the drift scale while
+  Z3's 0.017 margin is not in doubt the same way; at w = 0.00625 the
+  time constant is ~1600 ticks against 1500 projection ticks, so the
+  next prereg should consider lengthening the run. The lock still
+  carries the gain (W0125 lock gap +0.378 at 0.50, the largest in the
+  arc; per-seed r = 0.89-0.92), while the cascades are nearly gone
+  (W0125 chain 1.323, rate 32.20 at 0.50) — and one seed (W0125 seed 3
+  at 0.20) fired zero eurekae in the whole window, sitting above the
+  0.9 threshold on every tick: at the finest w a world can be too
+  locked to eureka at all. The decision rule fires its third branch:
+  extend to w = 0.00625 before combining, not built here.
   Classical
   toy only: D, P, W are
   geometric overlaps, not consciousness or experience; "quantum projection"
