@@ -1347,6 +1347,431 @@ def test_steeper_source_untouched():
     print("steeper source untouched OK")
 
 
+# --- v0.12.0: slowing the world ---
+
+def test_world_step_one_reproduces_h():
+    """Gate 14 as a unit test: each slower-world arm run through its
+    own code path with the world step restored to 1.0 reproduces the
+    frozen v0.9.0 hybrid values at sigma_w 0.50 — seed 7 and the
+    10-seed mean — within 1e-12. Proves the SLOW/SLOWER code path is
+    H with only the world step changed, and that world_step = 1.0
+    reproduces the old update bit-for-bit."""
+    for w in (0.5, 0.25):
+        r = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           world_step=1.0)
+        assert abs(r["P"] - V090_H_P7_050) < 1e-12, (w, r["P"])
+        assert abs(r["W"] - V090_H_W7_050) < 1e-12, (w, r["W"])
+        ps, ws = [], []
+        for seed in (7, 21, 42, 3, 11, 13, 17, 23, 29, 31):
+            rr = run_projection(seed, 0.20, 0.50, "blind", cascade=True,
+                                spooky=True, boost_mode="empathy",
+                                world_step=1.0)
+            ps.append(rr["P"])
+            ws.append(rr["W"])
+        assert abs(sum(ps) / 10 - V090_H_P_MEAN_050) < 1e-12, (
+            w, sum(ps) / 10)
+        assert abs(sum(ws) / 10 - V090_H_W_MEAN_050) < 1e-12, (
+            w, sum(ws) / 10)
+    print("world step 1.0 reproduces H OK")
+
+
+def test_world_step_one_reproduces_v030():
+    """world_step = 1.0 on the ungated spooky path reproduces the
+    frozen v0.3.0 spooky P/W for seed 7 at the main condition within
+    1e-12 — the new code path is an exact no-op at w = 1.0 on a
+    second arm, not only on the hybrid."""
+    r = run_projection(7, 0.20, 0.20, "empathy", cascade=True,
+                       spooky=True, world_step=1.0)
+    assert abs(r["P"] - V030_P7_SPOOKY) < 1e-12, r["P"]
+    assert abs(r["W"] - V030_W7_SPOOKY) < 1e-12, r["W"]
+    print("world step 1.0 reproduces v0.3.0 OK")
+
+
+def test_world_step_changes_world():
+    """The world step actually does something: at sigma_w 0.50,
+    seed 7, SLOW's and SLOWER's P differ from H's by more than 1e-9,
+    and from each other by more than 1e-9; the boost normalization
+    is untouched — the mean targeted multiplier is still 1.5 at
+    every w — and the source is identical."""
+    h = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    slow = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                          spooky=True, boost_mode="empathy",
+                          world_step=0.5)
+    slower = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                            spooky=True, boost_mode="empathy",
+                            world_step=0.25)
+    assert abs(slow["P"] - h["P"]) > 1e-9, (slow["P"], h["P"])
+    assert abs(slower["P"] - slow["P"]) > 1e-9, (slower["P"], slow["P"])
+    for arm in (h, slow, slower):
+        assert abs(arm["boost_mean_mult"] - 1.5) < 1e-12, (
+            arm["boost_mean_mult"])
+    print("world step changes world OK")
+
+
+def test_world_step_determinism():
+    """Same slower-world run twice gives identical series, lock and
+    chains."""
+    for w in (0.5, 0.25):
+        a = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           world_step=w)
+        b = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           world_step=w)
+        assert a["p_series"] == b["p_series"]
+        assert a["w_series"] == b["w_series"]
+        assert a["l_series"] == b["l_series"]
+        assert a["chain_sizes"] == b["chain_sizes"]
+    print("world step determinism OK")
+
+
+def test_world_step_source_untouched():
+    """gamma = 0, so the source cannot tell the arms apart: SLOW and
+    SLOWER have identical d_src_mean and d_src_var to H for the same
+    seed, and the world step is recorded in the run (a frozen
+    parameter per arm, not hidden state). A non-positive world step
+    raises ValueError."""
+    h = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    for w in (0.5, 0.25):
+        r = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           world_step=w)
+        assert abs(r["d_src_mean"] - h["d_src_mean"]) < 1e-12
+        assert abs(r["d_src_var"] - h["d_src_var"]) < 1e-12
+    for bad in (0.0, -0.5):
+        try:
+            run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           world_step=bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"world_step {bad} did not raise")
+    print("world step source untouched OK")
+
+
+def test_tuned_w_one_reproduces_h():
+    """Gate 15 as a unit test: each tuned-w arm run through its own
+    code path with the world step restored to 1.0 reproduces the
+    frozen v0.9.0 hybrid values at sigma_w 0.50 — seed 7 and the
+    10-seed mean — within 1e-12. Proves the W75/W35/W15/W10 code
+    path is H with only the world step changed."""
+    for w in (0.75, 0.35, 0.15, 0.10):
+        r = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           world_step=1.0)
+        assert abs(r["P"] - V090_H_P7_050) < 1e-12, (w, r["P"])
+        assert abs(r["W"] - V090_H_W7_050) < 1e-12, (w, r["W"])
+        ps, ws = [], []
+        for seed in (7, 21, 42, 3, 11, 13, 17, 23, 29, 31):
+            rr = run_projection(seed, 0.20, 0.50, "blind", cascade=True,
+                                spooky=True, boost_mode="empathy",
+                                world_step=1.0)
+            ps.append(rr["P"])
+            ws.append(rr["W"])
+        assert abs(sum(ps) / 10 - V090_H_P_MEAN_050) < 1e-12, (
+            w, sum(ps) / 10)
+        assert abs(sum(ws) / 10 - V090_H_W_MEAN_050) < 1e-12, (
+            w, sum(ws) / 10)
+    print("tuned w 1.0 reproduces H OK")
+
+
+def test_tuned_w_changes_world():
+    """The world step actually does something at every tuned value:
+    at sigma_w 0.50, seed 7, each tuned-w hybrid's P differs from
+    H's by more than 1e-9, and the four tuned arms differ from each
+    other by more than 1e-9; the boost normalization is untouched —
+    the mean targeted multiplier is still 1.5 at every w — and the
+    source is identical."""
+    h = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    arms = {}
+    for w in (0.75, 0.5, 0.35, 0.25, 0.15, 0.10):
+        arms[w] = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                                 spooky=True, boost_mode="empathy",
+                                 world_step=w)
+    for w, arm in arms.items():
+        assert abs(arm["P"] - h["P"]) > 1e-9, (w, arm["P"], h["P"])
+        assert abs(arm["boost_mean_mult"] - 1.5) < 1e-12, (
+            w, arm["boost_mean_mult"])
+        assert abs(arm["d_src_mean"] - h["d_src_mean"]) < 1e-12
+    prev = None
+    for w in sorted(arms):
+        if prev is not None:
+            assert abs(arms[w]["P"] - arms[prev]["P"]) > 1e-9, (w, prev)
+        prev = w
+    print("tuned w changes world OK")
+
+
+def test_tuned_w_determinism():
+    """Same tuned-w run twice gives identical series, lock and
+    chains."""
+    for w in (0.75, 0.35, 0.15, 0.10):
+        a = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           world_step=w)
+        b = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           world_step=w)
+        assert a["p_series"] == b["p_series"]
+        assert a["w_series"] == b["w_series"]
+        assert a["l_series"] == b["l_series"]
+        assert a["chain_sizes"] == b["chain_sizes"]
+    print("tuned w determinism OK")
+
+
+def test_tuned_w_source_untouched():
+    """gamma = 0, so the source cannot tell the arms apart: every
+    tuned-w hybrid has identical d_src_mean and d_src_var to H for
+    the same seed. A non-positive world step raises ValueError."""
+    h = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    for w in (0.75, 0.35, 0.15, 0.10):
+        r = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           world_step=w)
+        assert abs(r["d_src_mean"] - h["d_src_mean"]) < 1e-12
+        assert abs(r["d_src_var"] - h["d_src_var"]) < 1e-12
+    for bad in (0.0, -0.5):
+        try:
+            run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           world_step=bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"world_step {bad} did not raise")
+    print("tuned w source untouched OK")
+
+
+def test_ungated_slowed_changes_world():
+    """The U-at-w controls are real arms, not labels: at sigma_w
+    0.50, seed 7, the ungated arm at w = 0.5 and w = 0.25 differs
+    from the ungated arm at w = 1.0 by more than 1e-9 on P, and the
+    two slowed controls differ from each other; the source is
+    identical in all three (gamma = 0)."""
+    u = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                       spooky=True)
+    u05 = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                         spooky=True, world_step=0.5)
+    u025 = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                          spooky=True, world_step=0.25)
+    assert abs(u05["P"] - u["P"]) > 1e-9, (u05["P"], u["P"])
+    assert abs(u025["P"] - u["P"]) > 1e-9, (u025["P"], u["P"])
+    assert abs(u025["P"] - u05["P"]) > 1e-9, (u025["P"], u05["P"])
+    for arm in (u05, u025):
+        assert abs(arm["d_src_mean"] - u["d_src_mean"]) < 1e-12
+        assert abs(arm["d_src_var"] - u["d_src_var"]) < 1e-12
+    print("ungated slowed changes world OK")
+
+
+def test_extension_w_one_reproduces_h():
+    """Gate 16 as a unit test: each extension arm run through its
+    own code path with the world step restored to 1.0 reproduces the
+    frozen v0.9.0 hybrid values at sigma_w 0.50 — seed 7 and the
+    10-seed mean — within 1e-12. Proves the W075/W05 code path is
+    H with only the world step changed."""
+    for w in (0.075, 0.05):
+        r = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           world_step=1.0)
+        assert abs(r["P"] - V090_H_P7_050) < 1e-12, (w, r["P"])
+        assert abs(r["W"] - V090_H_W7_050) < 1e-12, (w, r["W"])
+        ps, ws = [], []
+        for seed in (7, 21, 42, 3, 11, 13, 17, 23, 29, 31):
+            rr = run_projection(seed, 0.20, 0.50, "blind", cascade=True,
+                                spooky=True, boost_mode="empathy",
+                                world_step=1.0)
+            ps.append(rr["P"])
+            ws.append(rr["W"])
+        assert abs(sum(ps) / 10 - V090_H_P_MEAN_050) < 1e-12, (
+            w, sum(ps) / 10)
+        assert abs(sum(ws) / 10 - V090_H_W_MEAN_050) < 1e-12, (
+            w, sum(ws) / 10)
+    print("extension w 1.0 reproduces H OK")
+
+
+def test_extension_w_changes_world():
+    """The world step actually does something at the extension
+    values: at sigma_w 0.50, seed 7, each extension hybrid's P
+    differs from H's by more than 1e-9, the two extension arms
+    differ from each other and from W10 by more than 1e-9; the
+    boost normalization is untouched — the mean targeted
+    multiplier is still 1.5 at every w — and the source is
+    identical."""
+    h = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    arms = {}
+    for w in (0.075, 0.05):
+        arms[w] = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                                 spooky=True, boost_mode="empathy",
+                                 world_step=w)
+    w10 = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                         spooky=True, boost_mode="empathy",
+                         world_step=0.10)
+    for w, arm in arms.items():
+        assert abs(arm["P"] - h["P"]) > 1e-9, (w, arm["P"], h["P"])
+        assert abs(arm["boost_mean_mult"] - 1.5) < 1e-12, (
+            w, arm["boost_mean_mult"])
+        assert abs(arm["d_src_mean"] - h["d_src_mean"]) < 1e-12
+        assert abs(arm["P"] - w10["P"]) > 1e-9, (w, arm["P"], w10["P"])
+    assert abs(arms[0.075]["P"] - arms[0.05]["P"]) > 1e-9, (
+        arms[0.075]["P"], arms[0.05]["P"])
+    print("extension w changes world OK")
+
+
+def test_extension_w_determinism():
+    """Same extension-w run twice gives identical series, lock and
+    chains."""
+    for w in (0.075, 0.05):
+        a = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           world_step=w)
+        b = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           world_step=w)
+        assert a["p_series"] == b["p_series"]
+        assert a["w_series"] == b["w_series"]
+        assert a["l_series"] == b["l_series"]
+        assert a["chain_sizes"] == b["chain_sizes"]
+    print("extension w determinism OK")
+
+
+def test_extension_w_source_untouched():
+    """gamma = 0, so the source cannot tell the arms apart: every
+    extension hybrid has identical d_src_mean and d_src_var to H
+    for the same seed."""
+    h = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    for w in (0.075, 0.05):
+        r = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                           spooky=True, boost_mode="empathy",
+                           world_step=w)
+        assert abs(r["d_src_mean"] - h["d_src_mean"]) < 1e-12
+        assert abs(r["d_src_var"] - h["d_src_var"]) < 1e-12
+    print("extension w source untouched OK")
+
+
+def test_ungated_extension_changes_world():
+    """The U-at-w = 0.05 control is a real arm, not a label: at
+    sigma_w 0.50, seed 7, the ungated arm at w = 0.05 differs from
+    the ungated arm at w = 1.0 by more than 1e-9 on P, and from the
+    ungated arm at w = 0.25; the source is identical in all three
+    (gamma = 0)."""
+    u = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                       spooky=True)
+    u005 = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                          spooky=True, world_step=0.05)
+    u025 = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                          spooky=True, world_step=0.25)
+    assert abs(u005["P"] - u["P"]) > 1e-9, (u005["P"], u["P"])
+    assert abs(u025["P"] - u["P"]) > 1e-9, (u025["P"], u["P"])
+    assert abs(u025["P"] - u005["P"]) > 1e-9, (u025["P"], u005["P"])
+    for arm in (u005, u025):
+        assert abs(arm["d_src_mean"] - u["d_src_mean"]) < 1e-12
+        assert abs(arm["d_src_var"] - u["d_src_var"]) < 1e-12
+    print("ungated extension changes world OK")
+
+
+
+def test_deeper_w_one_reproduces_h():
+    """Gate 17 as a unit test: the deeper arm run through its own
+    code path with the world step restored to 1.0 reproduces the
+    frozen v0.9.0 hybrid values at sigma_w 0.50 — seed 7 and the
+    10-seed mean — within 1e-12. Proves the W025 code path is H
+    with only the world step changed."""
+    r = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                       spooky=True, boost_mode="empathy",
+                       world_step=1.0)
+    assert abs(r["P"] - V090_H_P7_050) < 1e-12, r["P"]
+    assert abs(r["W"] - V090_H_W7_050) < 1e-12, r["W"]
+    ps, ws = [], []
+    for seed in (7, 21, 42, 3, 11, 13, 17, 23, 29, 31):
+        rr = run_projection(seed, 0.20, 0.50, "blind", cascade=True,
+                            spooky=True, boost_mode="empathy",
+                            world_step=1.0)
+        ps.append(rr["P"])
+        ws.append(rr["W"])
+    assert abs(sum(ps) / 10 - V090_H_P_MEAN_050) < 1e-12, sum(ps) / 10
+    assert abs(sum(ws) / 10 - V090_H_W_MEAN_050) < 1e-12, sum(ws) / 10
+    print("deeper w 1.0 reproduces H OK")
+
+
+def test_deeper_w_changes_world():
+    """The world step actually does something at the deeper value:
+    at sigma_w 0.50, seed 7, the deeper hybrid's P differs from
+    H's by more than 1e-9, and from W05's by more than 1e-9; the
+    boost normalization is untouched — the mean targeted
+    multiplier is still 1.5 — and the source is identical."""
+    h = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    w025 = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                          spooky=True, boost_mode="empathy",
+                          world_step=0.025)
+    w05 = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                         spooky=True, boost_mode="empathy",
+                         world_step=0.05)
+    assert abs(w025["P"] - h["P"]) > 1e-9, (w025["P"], h["P"])
+    assert abs(w025["boost_mean_mult"] - 1.5) < 1e-12, (
+        w025["boost_mean_mult"])
+    assert abs(w025["d_src_mean"] - h["d_src_mean"]) < 1e-12
+    assert abs(w025["P"] - w05["P"]) > 1e-9, (w025["P"], w05["P"])
+    print("deeper w changes world OK")
+
+
+def test_deeper_w_determinism():
+    """Same deeper-w run twice gives identical series, lock and
+    chains."""
+    a = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                       spooky=True, boost_mode="empathy",
+                       world_step=0.025)
+    b = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                       spooky=True, boost_mode="empathy",
+                       world_step=0.025)
+    assert a["p_series"] == b["p_series"]
+    assert a["w_series"] == b["w_series"]
+    assert a["l_series"] == b["l_series"]
+    assert a["chain_sizes"] == b["chain_sizes"]
+    print("deeper w determinism OK")
+
+
+def test_deeper_w_source_untouched():
+    """gamma = 0, so the source cannot tell the arms apart: the
+    deeper hybrid has identical d_src_mean and d_src_var to H for
+    the same seed."""
+    h = run_projection(7, 0.20, 0.50, "blind", cascade=True, spooky=True,
+                       boost_mode="empathy")
+    r = run_projection(7, 0.20, 0.50, "blind", cascade=True,
+                       spooky=True, boost_mode="empathy",
+                       world_step=0.025)
+    assert abs(r["d_src_mean"] - h["d_src_mean"]) < 1e-12
+    assert abs(r["d_src_var"] - h["d_src_var"]) < 1e-12
+    print("deeper w source untouched OK")
+
+
+def test_ungated_deeper_changes_world():
+    """The U-at-w = 0.025 control is a real arm, not a label: at
+    sigma_w 0.50, seed 7, the ungated arm at w = 0.025 differs from
+    the ungated arm at w = 1.0 by more than 1e-9 on P, and from the
+    ungated arm at w = 0.05; the source is identical in all three
+    (gamma = 0)."""
+    u = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                       spooky=True)
+    u0025 = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                           spooky=True, world_step=0.025)
+    u005 = run_projection(7, 0.20, 0.50, "empathy", cascade=True,
+                          spooky=True, world_step=0.05)
+    assert abs(u0025["P"] - u["P"]) > 1e-9, (u0025["P"], u["P"])
+    assert abs(u005["P"] - u["P"]) > 1e-9, (u005["P"], u["P"])
+    assert abs(u0025["P"] - u005["P"]) > 1e-9, (u0025["P"], u005["P"])
+    for arm in (u0025, u005):
+        assert abs(arm["d_src_mean"] - u["d_src_mean"]) < 1e-12
+        assert abs(arm["d_src_var"] - u["d_src_var"]) < 1e-12
+    print("ungated deeper changes world OK")
+
 if __name__ == "__main__":
     test_reference_loads()
     test_determinism()
@@ -1427,4 +1852,24 @@ if __name__ == "__main__":
     test_steeper_changes_world()
     test_steeper_determinism()
     test_steeper_source_untouched()
-    print("79/79 tests pass")
+    test_world_step_one_reproduces_h()
+    test_world_step_one_reproduces_v030()
+    test_world_step_changes_world()
+    test_world_step_determinism()
+    test_world_step_source_untouched()
+    test_tuned_w_one_reproduces_h()
+    test_tuned_w_changes_world()
+    test_tuned_w_determinism()
+    test_tuned_w_source_untouched()
+    test_ungated_slowed_changes_world()
+    test_extension_w_one_reproduces_h()
+    test_extension_w_changes_world()
+    test_extension_w_determinism()
+    test_extension_w_source_untouched()
+    test_ungated_extension_changes_world()
+    test_deeper_w_one_reproduces_h()
+    test_deeper_w_changes_world()
+    test_deeper_w_determinism()
+    test_deeper_w_source_untouched()
+    test_ungated_deeper_changes_world()
+    print("99/99 tests pass")

@@ -8,7 +8,7 @@ authors:
     orcid: https://orcid.org/0009-0000-9778-5374
     affiliation: Spark AI NLP
 title: "Projection Holographic World — Stabilize, Then Project"
-version: 0.11.0
+version: 0.15.0
 date-released: 2026-12-08
 license: AGPL-3.0-only
 abstract: >-
@@ -217,7 +217,119 @@ abstract: >-
   H2 − H is +0.023 on P and +0.054 on W), the opposite pattern to
   the gates. The decision rule fires the second branch: the shape
   does not fix the sum either, and the next candidate is slowing the
-  world (a smaller world dt), not built here.
+  world (a smaller world dt), not built here. v0.12.0 (measured
+  2026-12-08, 542 runs, 5/6 claims PASS) slows the world: the same
+  hybrid with the world's own dynamics slowed by a world-step factor
+  w < 1 — intrinsic drift ×w, the drive at full per-tick strength,
+  sigma_w per-unit-time so the noise increment per tick is sigma_w *
+  sqrt(w * DT) — with the measure window fixed in ticks (last 500
+  ticks, 1500–1999) so every arm gets the same number of drive ticks;
+  SLOW is w = 0.5, SLOWER is w = 0.25, and w = 1.0 reproduces the old
+  update bit-for-bit (fourteenth regression gate). Slowing the world
+  fixes the sum — the first joint-order bar to pass since v0.3.0:
+  SLOW beats ungated on P at 0.50 by +0.146 (0.730 vs 0.584, 10/10
+  seeds positive) and on P+W by +0.062 (1.407 vs 1.345); SLOWER does
+  better still (P 0.809, P+W 1.455, +0.109 over ungated), the best
+  joint order the arc has measured at the main condition, and moves
+  the cliff further than any arm before it (0.700, the grid edge, vs
+  ungated 0.478). The advantage grows with heat: the sum gap over
+  ungated is +0.054 at 0.20 and +0.274 at 0.70 for SLOW, +0.017 and
+  +0.465 for SLOWER, and the W loss against ungated turns into a W
+  gain above the cliff. But the W saving the prereg predicted does
+  not happen: SLOW's W at 0.50 is 0.677 vs frozen H's 0.697 (−0.020,
+  the one claim that fails) — the steady-state analysis was right
+  and the spell-retention reasoning behind it was wrong — and the
+  sum passes anyway because the P gain is ~7× the W loss. The eureka
+  rate falls (187.22 vs H's 236.76, −20.9%) but the chains shorten
+  drastically (5.748 vs 14.199), so the prereg's "longer, cleaner
+  chains" is falsified even as the rate bar passes; the lock carries
+  the gain (lock gap +0.147 at 0.50, per-seed correlation r = 0.9469,
+  the highest in the arc). The decision rule fires the first branch:
+  slowing the world fixes the sum, and the arc moves to tuning w,
+  not built here. v0.13.0 (measured 2026-12-08, 1062 runs, 4/6 claims
+  PASS) tunes w finely — the same hybrid at w = 0.75, 0.5, 0.35, 0.25,
+  0.15 and 0.10, plus the ungated arm slowed to w = 0.5 and 0.25 as
+  controls — judged by the same bars and swept against sigma_w, not at
+  the main condition alone. The sum rises monotonically as w falls at
+  the main condition (1.349 at w = 1.0, 1.377, 1.407, 1.434, 1.455,
+  1.477, 1.484 at w = 0.10) and the smallest w wins everywhere at 0.50
+  and above, so there is no interior optimum: W10 (w = 0.10) beats
+  ungated on P by +0.296 (0.880 vs 0.584, 10/10 seeds positive, the
+  tightest per-seed spread in the arc, 0.847-0.906) and on P+W by
+  +0.138 (1.484 vs 1.345), the best joint order the arc has measured,
+  and moves the cliff to the grid edge (0.700 vs ungated 0.478). But
+  the tuning bar misses by 0.001 (W10 exceeds frozen SLOWER's 1.455 by
+  +0.029, bar +0.03, not moved) because the sum curve flattens hard at
+  the boundary (the last step buys only +0.006), and the optimum is
+  heat-dependent (W75 wins the sum at 0.20, W35 at 0.40 by 0.001 over
+  SLOWER, W10 from 0.50 up). The U-at-w controls show the deepest
+  finding: slowing the ungated arm alone buys +0.115 of sum at 0.50
+  and +0.509 at 0.70, while at matched w the hybrid's sum edge over
+  ungated is zero or negative (SLOW - U05 = -0.009, SLOWER - U025 =
+  -0.006 at 0.50) — the w lever belongs to the world, not to the drive,
+  and any future lever must be tested at matched w. The lock still
+  carries the gain (W10 lock gap +0.306 at 0.50, the largest in the
+  arc; per-seed r = 0.93-0.95 for every tuned arm except W75 at
+  0.7411), while the cascades are nearly gone (W10 chain 1.868, rate
+  97.80 at 0.50, against H's 14.199 and 236.76). The decision rule
+  sends the arc to extend the sweep below 0.10 first, then combine the
+  tuned w with the steepest boost shape, not built here. v0.14.0
+  (measured 2026-12-08, 762 runs, 4/6 claims PASS) extends w below
+  0.10 — the same hybrid at w = 0.075 and 0.05, W10 re-measured, plus
+  the ungated arm slowed to w = 0.05 (U005) as a control — judged by
+  the same bars and swept against sigma_w. The extension buys a real
+  but small sum step: W05 (w = 0.05) beats ungated on P by +0.326
+  (0.910 vs 0.584, 10/10 seeds positive, the tightest per-seed spread
+  in the arc, 0.885-0.931) and on P+W by +0.149 (1.494 vs 1.345), the
+  best joint order the arc has measured, and moves the cliff to the
+  grid edge (0.700 vs ungated 0.478). But it misses both bars it was
+  judged against: W05 exceeds frozen W10's 1.484 by only +0.010 (bar
+  +0.03), and the W05 - W10 step is +0.010384 against the <= +0.01
+  asymptote bar — a fail by 0.0004, bar not moved. The steps across
+  the boundary are +0.006, +0.004, +0.006: the last step is larger than
+  the one before it, so the prereg's halving extrapolation (asymptote
+  ~1.487) was wrong and the sum does not asymptote cleanly by w = 0.05.
+  The U005 control deepens the deepest finding: slowing the ungated
+  arm alone buys +0.171 of sum at 0.50 and +0.716 at 0.70, beats the
+  best hybrid on the sum at every grid point, and at matched w = 0.05
+  the hybrid's sum edge over ungated is -0.023 and widening as w falls
+  — the w lever belongs to the world, not to the drive. The lock still
+  carries the gain (W05 lock gap +0.339 at 0.50, the largest in the
+  arc; per-seed r = 0.91-0.93), while the cascades are nearly gone
+  (W05 chain 1.500, rate 70.14 at 0.50). The decision rule fires its
+  third branch: extend to w = 0.025 before combining, not built here.
+  v0.15.0 (measured 2026-12-08, 692 runs, 4/6 claims PASS) extends w to
+  0.025 — the same hybrid at w = 0.025 (W025), W05 re-measured, plus
+  the ungated arm slowed to w = 0.025 (U0025) as a control — judged by
+  the same bars and swept against sigma_w. The deeper step buys the
+  largest sum step since the boundary (+0.011 over W05): W025 beats
+  ungated on P by +0.347 (0.931 vs 0.584, 10/10 seeds positive, the
+  tightest per-seed spread in the arc, 0.908-0.948) and on P+W by
+  +0.160 (1.505 vs 1.345), the best joint order the arc has measured,
+  and moves the cliff to the grid edge (0.700 vs ungated 0.478). But it
+  misses both bars it was judged against: W025 exceeds frozen W05's
+  1.494 by only +0.011 (bar +0.03), and the W025 - W05 step is
+  +0.011166 against the <= +0.01 asymptote bar — a fail by 0.001, bar
+  not moved. The steps across the boundary are +0.006, +0.004, +0.006,
+  +0.011: the last step is the LARGEST since the boundary, so the
+  prereg's halving extrapolation (asymptote ~1.497) was wrong in both
+  halves — measured W025 is 1.505, above the expected asymptote. The
+  U0025 control deepens the deepest finding: slowing the ungated arm
+  alone buys +0.179 of sum at 0.50 and +0.758 at 0.70, beats the best
+  hybrid on the sum at every grid point, and at matched w = 0.025 the
+  hybrid's sum edge over ungated is -0.020 and shows no sign of turning
+  back — the w lever belongs to the world, not to the drive. The drift
+  check the prereg promised shows the world is still moving inside the
+  measure window in both arms (W025 seed 7: P +0.026, W -0.071 across
+  the window; W05 seed 7 drifts by as much), so the window-averaged
+  values are averages over a still-moving world — the step is stable
+  because both arms drift the same way, but Y6's 0.001 margin is below
+  the drift scale while Y3's 0.019 margin is not in doubt the same way.
+  The lock still carries the gain (W025 lock gap +0.362 at 0.50, the
+  largest in the arc; per-seed r = 0.89-0.92), while the cascades are
+  nearly gone (W025 chain 1.344, rate 47.72 at 0.50). The decision rule
+  fires its third branch: extend to w = 0.0125 before combining, not
+  built here.
   Classical
   toy only: D, P, W are
   geometric overlaps, not consciousness or experience; "quantum projection"
